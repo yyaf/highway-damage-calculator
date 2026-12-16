@@ -112,6 +112,26 @@ function getSelectedCount(cart, priceMap) {
   return count
 }
 
+// 返回尚未填写自定义单价的“按实计算”项目
+function getIncompleteItems(cart, priceMap, customPrices) {
+  var list = []
+  for (var id in cart) {
+    if (!cart.hasOwnProperty(id) || !(cart[id] > 0)) continue
+    var item = priceMap[id]
+    if (!item) continue
+    var customPrice = customPrices && customPrices[id]
+    if ((item.price || 0) <= 0 && !(customPrice > 0)) {
+      list.push({
+        id: id,
+        name: item.name,
+        unit: item.unit,
+        quantity: cart[id]
+      })
+    }
+  }
+  return list
+}
+
 function sourceLabel(source) {
   if (source === '1998') return '38号'
   if (source === '1999') return '263号'
@@ -230,6 +250,7 @@ module.exports = {
   getTotal: getTotal,
   getDetail: getDetail,
   getSelectedCount: getSelectedCount,
+  getIncompleteItems: getIncompleteItems,
   sourceLabel: sourceLabel,
   formatReport: formatReport,
   formatMoney: formatMoney,

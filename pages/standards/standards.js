@@ -1,5 +1,14 @@
 var prices = require('../../data/prices.js')
 
+function countCart(cart) {
+  var count = 0
+  if (!cart) return count
+  for (var id in cart) {
+    if (cart.hasOwnProperty(id) && cart[id] > 0) count++
+  }
+  return count
+}
+
 Page({
   data: {
     standards: prices.standards.map(function (s) {
@@ -9,6 +18,7 @@ Page({
       })
       return {
         id: s.id,
+        shortLabel: s.id === '1998' ? '38号' : (s.id === '1999' ? '263号' : '352号'),
         name: s.name,
         docCode: s.docCode,
         categoryCount: s.categories.length,
@@ -18,8 +28,12 @@ Page({
   },
 
   onShow: function () {
+    var cartCount = 0
+    try {
+      cartCount = countCart(wx.getStorageSync('current_cart'))
+    } catch (e) {}
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 1 })
+      this.getTabBar().setData({ selected: 1, cartCount: cartCount })
     }
   },
 

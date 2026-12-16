@@ -3,6 +3,10 @@ Component({
     selected: {
       type: Number,
       value: 0
+    },
+    cartCount: {
+      type: Number,
+      value: 0
     }
   },
 

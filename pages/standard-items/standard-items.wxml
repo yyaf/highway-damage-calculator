@@ -1,11 +1,23 @@
-<!-- 页面标题 -->
-<view class="page-header">
-  <view class="page-title">{{standardName}}</view>
-  <view class="page-subtitle">{{docCode}}</view>
+<!-- 当前标准名称 -->
+<view class="standard-context">{{standardName}}</view>
+
+<!-- 标准内搜索 -->
+<view class="standard-search-wrap">
+  <view class="standard-search-box">
+    <text class="standard-search-icon">🔍</text>
+    <input
+      class="standard-search-input"
+      placeholder="在 {{standardItemCount}} 项标准中搜索"
+      value="{{searchKeyword}}"
+      bindinput="onSearchInput"
+      confirm-type="search"
+    />
+    <view class="standard-search-clear" wx:if="{{searchKeyword}}" hover-class="standard-search-clear-hover" catchtap="onClearStandardSearch">×</view>
+  </view>
 </view>
 
 <!-- 分类 Tab -->
-<view class="tabs-wrapper">
+<view class="tabs-wrapper" wx:if="{{!isSearching}}">
   <scroll-view class="category-tabs" scroll-x enable-flex scroll-into-view="{{activeCategoryId}}" scroll-with-animation>
     <view
       class="category-tab {{activeCategoryId === item.id ? 'active' : ''}}"
@@ -20,20 +32,56 @@
   <view class="tab-gradient-mask"></view>
 </view>
 
-<!-- 项目列表（只读） -->
-<scroll-view class="item-list" scroll-y scroll-top="{{scrollTop}}">
+<!-- 搜索结果 -->
+<scroll-view class="item-list" scroll-y wx:if="{{isSearching}}">
+  <view wx:if="{{searchResults.length === 0}}" class="empty-search">未找到匹配项目</view>
+  <view
+    class="readonly-card {{item._inCart ? 'in-cart-card' : ''}}"
+    hover-class="readonly-card-hover"
+    wx:for="{{searchResults}}"
+    wx:key="_key"
+    wx:for-item="item"
+    data-calc-id="{{item._calcId}}"
+    bindtap="onAddItem"
+  >
+    <view class="readonly-info">
+      <view class="readonly-category">{{item.categoryName}}</view>
+      <view class="readonly-name">{{item.name}}</view>
+      <view class="readonly-spec" wx:if="{{item.spec}}">{{item.spec}}</view>
+      <view class="readonly-price">
+        <text wx:if="{{item.price > 0}}">¥{{item.price}} / {{item.unit}}</text>
+        <text wx:else class="price-calc">按实计算 · 加入后填写单价</text>
+      </view>
+    </view>
+    <view class="add-btn {{item._inCart ? 'in-cart' : ''}}">
+      <text>{{item._inCart ? '✓' : '+'}}</text>
+    </view>
+  </view>
+  <view style="height: 120rpx;"></view>
+</scroll-view>
+
+<!-- 分类项目列表 -->
+<scroll-view class="item-list" scroll-y scroll-top="{{scrollTop}}" wx:else>
   <block wx:for="{{categories}}" wx:key="id" wx:for-item="cat">
     <view wx:if="{{cat.id === activeCategoryId}}">
-      <view class="readonly-card" wx:for="{{cat.items}}" wx:key="_key" wx:for-item="item">
+      <view
+        class="readonly-card {{item._inCart ? 'in-cart-card' : ''}}"
+        hover-class="readonly-card-hover"
+        wx:for="{{cat.items}}"
+        wx:key="_key"
+        wx:for-item="item"
+        data-calc-id="{{item._calcId}}"
+        bindtap="onAddItem"
+      >
         <view class="readonly-info">
           <view class="readonly-name">{{item.name}}</view>
           <view class="readonly-spec" wx:if="{{item.spec}}">{{item.spec}}</view>
           <view class="readonly-price">
             <text wx:if="{{item.price > 0}}">¥{{item.price}} / {{item.unit}}</text>
-            <text wx:else class="price-calc">按实计算</text>
+            <text wx:else class="price-calc">按实计算 · 加入后填写单价</text>
           </view>
         </view>
-        <view class="add-btn {{item._inCart ? 'in-cart' : ''}}" hover-class="add-btn-hover" wx:if="{{item._calcId}}" data-calc-id="{{item._calcId}}" catchtap="onAddItem">
+        <view class="add-btn {{item._inCart ? 'in-cart' : ''}}">
           <text>{{item._inCart ? '✓' : '+'}}</text>
         </view>
       </view>
@@ -42,5 +90,11 @@
   <view style="height: 120rpx;"></view>
 </scroll-view>
 
+<!-- 撤销操作栏 -->
+<view class="undo-bar" wx:if="{{undoVisible}}">
+  <text class="undo-text">{{undoText}}</text>
+  <text class="undo-btn" bindtap="onUndoRemove">撤销</text>
+</view>
+
 <!-- 自定义底部导航栏 -->
-<custom-tab-bar selected="{{1}}" />
+<custom-tab-bar selected="{{1}}" cart-count="{{cartCount}}" />

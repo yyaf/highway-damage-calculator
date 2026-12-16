@@ -1,22 +1,18 @@
-<!-- 页面标题 -->
-<view class="page-header">
-  <view class="page-title">路产损坏赔偿计算</view>
-  <view class="page-subtitle">高速公路路产损坏赔偿金额快速计算工具</view>
-</view>
-
 <!-- 搜索栏 -->
 <view class="search-bar">
   <view class="search-input-box" hover-class="search-input-hover" bindtap="onSearchFocus">
     <text class="search-icon">🔍</text>
     <input
       class="search-input"
-      placeholder="搜索路产项目..."
+      placeholder="搜索项目名称、规格或标准来源"
       value="{{searchKeyword}}"
       bindinput="onSearchInput"
       bindfocus="onSearchFocus"
+      bindconfirm="onSearchConfirm"
       confirm-type="search"
       focus="{{inputFocus}}"
     />
+    <view class="search-clear" wx:if="{{searchKeyword}}" hover-class="search-clear-hover" catchtap="onClearSearch">×</view>
     <view class="search-arrow {{showDropdown ? 'arrow-up' : ''}}" hover-class="search-arrow-hover" catchtap="onToggleDropdown">
       <text>▼</text>
     </view>
@@ -29,9 +25,21 @@
 <!-- 搜索浮层 -->
 <view class="dropdown-panel" wx:if="{{showDropdown}}">
   <view class="dropdown-header">
-    <text class="dropdown-count">共 {{displayCount}} 项 · 按常用排序</text>
-    <text class="dropdown-close" bindtap="onDropdownClose">收起 ▲</text>
+    <text class="dropdown-count">{{dropdownHeaderText}}</text>
+    <text class="dropdown-close" bindtap="onDropdownClose">完成</text>
   </view>
+
+  <scroll-view class="category-chips" scroll-x wx:if="{{!isSearching}}">
+    <view
+      class="category-chip {{activeCategoryId === item.id ? 'active' : ''}}"
+      hover-class="category-chip-hover"
+      wx:for="{{categoryFilters}}"
+      wx:key="id"
+      wx:for-item="item"
+      data-id="{{item.id}}"
+      bindtap="onCategoryFilterTap"
+    >{{item.name}}</view>
+  </scroll-view>
 
   <scroll-view class="dropdown-list" scroll-y wx:if="{{dropdownItems.length > 0}}">
     <view
@@ -48,7 +56,10 @@
           {{item.name}}
           <text class="source-tag source-{{item.source}}">{{sourceLabel[item.source]}}</text>
         </view>
-        <view class="dropdown-item-spec" wx:if="{{item.spec}}">{{item.spec}}</view>
+        <view class="dropdown-item-meta" wx:if="{{item.spec || isSearching}}">
+          <text wx:if="{{item.spec}}">{{item.spec}}</text>
+          <text class="dropdown-item-category" wx:if="{{isSearching}}">{{item.categoryName}}</text>
+        </view>
         <view class="dropdown-item-price">
           <text wx:if="{{item.price > 0}}">¥{{item.price}} / {{item.unit}}</text>
           <text wx:else class="price-calc">按实计算</text>
@@ -69,23 +80,30 @@
   <view class="empty-init" wx:if="{{selectedCount === 0 && !showDropdown}}">
     <view class="empty-init-icon">📋</view>
     <view class="empty-init-text">搜索并选择损坏路产项目</view>
-    <view class="empty-init-hint">点击上方搜索框或下拉箭头开始</view>
+    <view class="empty-init-hint">支持名称、规格、分类和标准编号搜索</view>
+    <view class="empty-cta" hover-class="empty-cta-hover" bindtap="onEmptyCta">搜索并添加项目</view>
     <view class="empty-init-desc">依据粤交路〔1998〕38号、粤交路〔1999〕263号、粤公路函〔2020〕352号三份标准文件编制，适用于广东省高速公路路产损坏赔偿金额的快速计算。</view>
   </view>
 
   <!-- 已选项目列表 -->
   <view class="selected-section" wx:if="{{selectedCount > 0}}">
     <view class="section-title-bar">
-      <text>已选损坏项目（{{selectedCount}} 项）</text>
-      <text class="clear-link" bindtap="onClearAll">清空</text>
+      <text>已选项目（{{selectedCount}} 项）</text>
     </view>
 
     <view class="selected-card" wx:for="{{selectedList}}" wx:key="id" wx:for-item="d">
-      <view class="selected-info">
-        <view class="selected-name">
-          {{d.name}}<text wx:if="{{d.spec}}" class="selected-spec">（{{d.spec}}）</text>
-          <text class="source-tag source-{{d.source}}">{{sourceLabel[d.source]}}</text>
+      <view class="selected-card-top">
+        <view class="selected-info">
+          <view class="selected-name">
+            {{d.name}}
+            <text class="source-tag source-{{d.source}}">{{sourceLabel[d.source]}}</text>
+          </view>
+          <view class="selected-spec" wx:if="{{d.spec}}">{{d.spec}}</view>
         </view>
+        <view class="selected-delete" hover-class="selected-delete-hover" data-id="{{d.id}}" catchtap="onRemoveItem">✕</view>
+      </view>
+
+      <view class="selected-unit-row">
         <!-- 有固定单价（不可编辑） -->
         <view class="selected-unit-price" wx:if="{{d.price > 0 && !customPrices[d.id]}}">
           ¥{{d.price}} / {{d.unit}}
@@ -96,7 +114,7 @@
         </view>
         <!-- 按实计算：可点击输入自定义单价 -->
         <view wx:elif="{{editingPriceId !== d.id}}" class="selected-unit-price calc-price" hover-class="calc-price-hover" data-id="{{d.id}}" catchtap="onStartEditPrice">
-          按实计算 / {{d.unit}} <text class="edit-hint">（点击输入单价）</text>
+          按实计算 / {{d.unit}} <text class="incomplete-tag">待填写单价</text>
         </view>
         <!-- 单价输入框 -->
         <view wx:else class="selected-unit-price">
@@ -104,40 +122,49 @@
             class="price-input"
             type="digit"
             value="{{customPrices[d.id] || ''}}"
-            placeholder="输入单价"
+            placeholder="请输入单价"
             data-id="{{d.id}}"
             bindinput="onEditPriceInput"
             bindblur="onEndEditPrice"
             bindconfirm="onEndEditPrice"
+            confirm-type="done"
+            cursor-spacing="20"
             focus="{{true}}"
             hold-keyboard="{{true}}"
           />
           <text class="custom-price-tag"> / {{d.unit}}</text>
         </view>
       </view>
-      <view class="selected-qty">
-        <view class="qty-btn small" hover-class="qty-btn-hover" data-id="{{d.id}}" catchtap="onDecrease">−</view>
-        <view class="qty-num-box" wx:if="{{editingId !== d.id}}" data-id="{{d.id}}" catchtap="onStartEditQty">
-          <text class="qty-num-text">{{d.quantity}}</text>
+
+      <view class="selected-bottom-row">
+        <view class="selected-qty">
+          <view class="qty-btn small" hover-class="qty-btn-hover" data-id="{{d.id}}" catchtap="onDecrease">−</view>
+          <view class="qty-num-box" wx:if="{{editingId !== d.id}}" data-id="{{d.id}}" catchtap="onStartEditQty">
+            <text class="qty-num-text">{{d.quantity}}</text>
+          </view>
+          <input
+            wx:else
+            class="qty-input"
+            type="number"
+            value="{{d.quantity}}"
+            data-id="{{d.id}}"
+            bindinput="onEditQtyInput"
+            bindblur="onEndEditQty"
+            bindconfirm="onEndEditQty"
+            confirm-type="done"
+            cursor-spacing="20"
+            focus="{{true}}"
+            hold-keyboard="{{true}}"
+            selection-start="0"
+            selection-end="999"
+          />
+          <view class="qty-btn small" hover-class="qty-btn-hover" data-id="{{d.id}}" catchtap="onIncrease">+</view>
         </view>
-        <input
-          wx:else
-          class="qty-input"
-          type="number"
-          value="{{d.quantity}}"
-          data-id="{{d.id}}"
-          bindinput="onEditQtyInput"
-          bindblur="onEndEditQty"
-          bindconfirm="onEndEditQty"
-          focus="{{true}}"
-          hold-keyboard="{{true}}"
-          selection-start="0"
-          selection-end="999"
-        />
-        <view class="qty-btn small" hover-class="qty-btn-hover" data-id="{{d.id}}" catchtap="onIncrease">+</view>
+        <view class="selected-subtotal-wrap">
+          <text class="selected-subtotal-label">小计</text>
+          <text class="selected-subtotal">¥{{d.subtotal}}</text>
+        </view>
       </view>
-      <view class="selected-subtotal">¥{{d.subtotal}}</view>
-      <view class="selected-delete" hover-class="selected-delete-hover" data-id="{{d.id}}" catchtap="onRemoveItem">✕</view>
     </view>
 
     <view style="height: 20rpx;"></view>
@@ -145,7 +172,18 @@
 
 </scroll-view>
 
-<!-- 底部悬浮合计栏 -->
+<!-- 撤销操作栏 -->
+<view class="undo-bar" wx:if="{{undoVisible}}">
+  <text class="undo-text">{{undoText}}</text>
+  <text class="undo-btn" bindtap="onUndoRemove">撤销</text>
+</view>
+
+<!-- 按实计算待填写提示 -->
+<view class="incomplete-bar" wx:if="{{selectedCount > 0 && incompleteCount > 0}}">
+  还有 {{incompleteCount}} 项“按实计算”项目待填写单价
+</view>
+
+<!-- 底部固定合计栏 -->
 <view class="bottom-fixed-bar" wx:if="{{selectedCount > 0}}">
   <view class="bottom-summary">
     <view class="bottom-total-line">
@@ -155,7 +193,7 @@
     <view class="bottom-chinese-line">{{totalChinese}}</view>
   </view>
   <view class="bottom-btns">
-    <view class="btn-clear" bindtap="onClearAll">清空</view>
-    <view class="btn-copy" bindtap="onCopyReport">复制清单</view>
+    <view class="btn-clear" hover-class="btn-clear-hover" bindtap="onClearAll">清空</view>
+    <view class="btn-copy" hover-class="btn-copy-hover" bindtap="onCopyReport">复制清单</view>
   </view>
 </view>

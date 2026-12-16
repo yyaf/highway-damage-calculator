@@ -444,6 +444,7 @@ describe('calculator page 状态管理', function () {
       pageCtx.onSearchInput({ detail: { value: '2020 光缆 38' } })
       assert.ok(pageCtx.data.dropdownItems.length > 0)
       assert.strictEqual(pageCtx.data.dropdownItems[0].id, 'fiber-38')
+      assert.ok(pageCtx.data.dropdownHeaderText.indexOf('按相关度排序') !== -1)
     })
 
     it('onSearchInput 保留输入中的空格，便于连续输入多个关键词', function () {
@@ -455,16 +456,165 @@ describe('calculator page 状态管理', function () {
     it('openDropdown 在空关键词时按使用频次排序', function () {
       wxm.setStorageSyncValue('usage_count', { 'fiber-4': 99 })
       pageCtx.openDropdown()
-      assert.strictEqual(pageCtx.data.dropdownItems.length, 282)
+      assert.strictEqual(pageCtx.data.dropdownItems.length, 20)
       assert.strictEqual(pageCtx.data.dropdownItems[0].id, 'fiber-4')
+      assert.ok(pageCtx.data.dropdownHeaderText.indexOf('常用项目') !== -1)
     })
 
-    it('onSearchInput 清空关键词后恢复全部项目', function () {
+    it('onSearchInput 清空关键词后恢复常用项目列表', function () {
       pageCtx.onSearchInput({ detail: { value: '光缆' } })
       assert.ok(pageCtx.data.dropdownItems.length < 282)
       pageCtx.onSearchInput({ detail: { value: '' } })
-      assert.strictEqual(pageCtx.data.dropdownItems.length, 282)
-      assert.strictEqual(pageCtx.data.displayCount, 282)
+      assert.strictEqual(pageCtx.data.dropdownItems.length, 20)
+      assert.strictEqual(pageCtx.data.displayCount, 20)
+    })
+
+    it('分类筛选展示该分类全部项目', function () {
+      pageCtx.onCategoryFilterTap({ currentTarget: { dataset: { id: 'etc-gantry' } } })
+      assert.strictEqual(pageCtx.data.activeCategoryId, 'etc-gantry')
+      assert.ok(pageCtx.data.dropdownItems.length > 20)
+      pageCtx.data.dropdownItems.forEach(function (item) {
+        assert.strictEqual(item.categoryId, 'etc-gantry')
+      })
+      assert.ok(pageCtx.data.dropdownHeaderText.indexOf('ETC门架及防雷通信系统') !== -1)
+    })
+
+    it('onClearSearch 清空关键词并恢复常用项目', function () {
+      pageCtx.onSearchInput({ detail: { value: '光缆' } })
+      pageCtx.onClearSearch()
+      assert.strictEqual(pageCtx.data.searchKeyword, '')
+      assert.strictEqual(pageCtx.data.inputFocus, true)
+      assert.strictEqual(pageCtx.data.dropdownItems.length, 20)
+    })
+
+    it('onEmptyCta 打开浮层并聚焦搜索框', function () {
+      pageCtx.onEmptyCta()
+      assert.strictEqual(pageCtx.data.showDropdown, true)
+      assert.strictEqual(pageCtx.data.inputFocus, true)
+    })
+
+    it('onQuickAdd 连续添加时保持浮层打开', function () {
+      pageCtx.openDropdown()
+      pageCtx.onQuickAdd({ currentTarget: { dataset: { id: 'fiber-38' } } })
+      assert.strictEqual(pageCtx.data.showDropdown, true)
+      assert.strictEqual(pageCtx.data.cart['fiber-38'], 1)
+      pageCtx.onQuickAdd({ currentTarget: { dataset: { id: 'fiber-28' } } })
+      assert.strictEqual(pageCtx.data.cart['fiber-28'], 1)
+      assert.strictEqual(pageCtx.data.selectedCount, 2)
+    })
+  })
+
+  describe('按实计算提醒与复制确认', function () {
+    it('refreshSelected 统计待填写单价项目', function () {
+      pageCtx.data.cart = { 'post-gantry': 1 }
+      pageCtx.refreshSelected()
+      assert.strictEqual(pageCtx.data.incompleteCount, 1)
+      assert.strictEqual(pageCtx.data.total, 0)
+
+      pageCtx.data.customPrices = { 'post-gantry': 300 }
+      pageCtx.refreshSelected()
+      assert.strictEqual(pageCtx.data.incompleteCount, 0)
+      assert.strictEqual(pageCtx.data.total, 300)
+    })
+
+    it('复制清单时提示未填写单价，取消后定位到待填写项目', function () {
+      var originalShowModal = wx.showModal
+      var modalOptions = null
+      wx.showModal = function (opts) { modalOptions = opts }
+      try {
+        pageCtx.data.cart = { 'post-gantry': 1 }
+        pageCtx.refreshSelected()
+        pageCtx.onCopyReport()
+        assert.ok(modalOptions)
+        assert.strictEqual(modalOptions.title, '还有项目未填写单价')
+        assert.strictEqual(wxm.getStorageSync('calc_history'), undefined)
+
+        modalOptions.success({ confirm: false, cancel: true })
+        assert.strictEqual(pageCtx.data.editingPriceId, 'post-gantry')
+
+        pageCtx.onCopyReport()
+        modalOptions.success({ confirm: true })
+        assert.strictEqual(wxm.getStorageSync('calc_history').length, 1)
+      } finally {
+        wx.showModal = originalShowModal
+      }
+    })
+  })
+
+  describe('撤销操作', function () {
+    it('删除项目后可以撤销恢复', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1 }
+      pageCtx.data.customPrices = { 'tri-130-high': 1000 }
+      pageCtx.refreshSelected()
+      pageCtx.onRemoveItem({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      assert.strictEqual(pageCtx.data.selectedCount, 0)
+      assert.strictEqual(pageCtx.data.undoVisible, true)
+      assert.ok(pageCtx.data.undoText.indexOf('三角形反光标志牌') !== -1)
+
+      pageCtx.onUndoRemove()
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], 1)
+      assert.strictEqual(pageCtx.data.customPrices['tri-130-high'], 1000)
+      assert.strictEqual(pageCtx.data.undoVisible, false)
+    })
+
+    it('数量减到 0 时出现撤销栏，2 减到 1 不出现', function () {
+      pageCtx.data.cart = { 'tri-130-high': 2 }
+      pageCtx.refreshSelected()
+      pageCtx.onDecrease({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      assert.strictEqual(pageCtx.data.undoVisible, false)
+
+      pageCtx.onDecrease({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      assert.strictEqual(pageCtx.data.undoVisible, true)
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], undefined)
+    })
+
+    it('执行新操作后旧撤销快照失效', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1 }
+      pageCtx.refreshSelected()
+      pageCtx.onRemoveItem({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      assert.strictEqual(pageCtx.data.undoVisible, true)
+
+      pageCtx.onQuickAdd({ currentTarget: { dataset: { id: 'fiber-38' } } })
+      assert.strictEqual(pageCtx.data.undoVisible, false)
+      pageCtx.onUndoRemove()
+      assert.strictEqual(pageCtx.data.cart['fiber-38'], 1)
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], undefined)
+    })
+
+    it('清空全部后可以撤销恢复', function () {
+      var originalShowModal = wx.showModal
+      var modalOptions = null
+      wx.showModal = function (opts) { modalOptions = opts }
+      try {
+        pageCtx.data.cart = { 'tri-130-high': 1, 'fiber-38': 2 }
+        pageCtx.data.customPrices = { 'tri-130-high': 1000 }
+        pageCtx.refreshSelected()
+        pageCtx.onClearAll()
+        modalOptions.success({ confirm: true })
+        assert.deepStrictEqual(pageCtx.data.cart, {})
+        assert.strictEqual(pageCtx.data.undoVisible, true)
+
+        pageCtx.onUndoRemove()
+        assert.strictEqual(pageCtx.data.cart['tri-130-high'], 1)
+        assert.strictEqual(pageCtx.data.cart['fiber-38'], 2)
+        assert.strictEqual(pageCtx.data.customPrices['tri-130-high'], 1000)
+      } finally {
+        wx.showModal = originalShowModal
+      }
+    })
+  })
+
+  describe('TabBar 数量角标', function () {
+    it('refreshSelected 同步计算页选中数量到 TabBar', function () {
+      var bar = {
+        data: {},
+        setData: function (obj) { Object.assign(this.data, obj) }
+      }
+      pageCtx.getTabBar = function () { return bar }
+      pageCtx.data.cart = { 'tri-130-high': 2, 'fiber-38': 1 }
+      pageCtx.refreshSelected()
+      assert.strictEqual(bar.data.selected, 0)
+      assert.strictEqual(bar.data.cartCount, 2)
     })
   })
 })

@@ -1,12 +1,8 @@
-<!-- 页面标题 -->
-<view class="page-header">
-  <view class="page-title">赔偿标准</view>
-  <view class="page-subtitle">粤交路〔1998〕38号 · 粤交路〔1999〕263号 · 粤公路函〔2020〕352号</view>
-</view>
-
 <view class="container">
-  <view class="card standard-card" wx:for="{{standards}}" wx:key="id" wx:for-item="s" data-id="{{s.id}}" bindtap="onTapStandard">
-    <view class="standard-icon">📄</view>
+  <view class="standards-note">三份标准独立展示，请按实际适用的文件选择项目；2020 年为最新指导标准。</view>
+
+  <view class="card standard-card" hover-class="standard-card-hover" wx:for="{{standards}}" wx:key="id" wx:for-item="s" data-id="{{s.id}}" bindtap="onTapStandard">
+    <view class="standard-icon standard-icon-{{s.id}}">{{s.shortLabel}}</view>
     <view class="standard-info">
       <view class="standard-name">{{s.name}}<text class="newest-badge" wx:if="{{s.id === '2020'}}">最新</text></view>
       <view class="standard-code">{{s.docCode}}</view>

@@ -17,13 +17,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 │   ├── search.js                  # 关键词模糊搜索与相关度排序
 │   ├── usage-tracker.js           # 使用频次追踪（wx.Storage）
 │   └── history.js                 # 历史记录读写（wx.Storage）
-├── tests/                         # 单元测试（238用例，node:test）
+├── tests/                         # 单元测试（260用例，node:test）
 │   ├── wx-mock.js                 # 微信 API Mock
 │   ├── calculator.test.js         # 工具函数测试
 │   ├── calc-id-matcher.test.js    # 标准项目映射测试
 │   ├── search.test.js             # 模糊搜索测试
 │   ├── calculator-page.test.js    # 计算页状态管理测试
-│   └── standard-items-page.test.js # 标准详情页测试
+│   ├── standard-items-page.test.js # 标准详情页测试
+│   └── profile-page.test.js       # 历史记录与我的页面测试
 ├── custom-tab-bar/                # 自定义 TabBar 组件
 ├── pages/
 │   ├── calculator/                # Tab1 计算：搜索展开 + 物品选择 + 清单 + 中文大写金额
@@ -49,5 +50,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - "按实计算"项目 `price: 0`，未填写自定义单价时不参与金额计算，填写后按自定义单价计算
 - 同名项目在不同标准中出现时分别标记为独立条目（`source: '1998'` / `source: '2020'`），不合并
 - 263号（1999年）为增补标准，单独标记 `source: '1999'`
-- 历史记录最多保留 50 条
+- 历史记录最多保留 50 条；点击历史先展示明细，再选择复制或恢复
 - 金额统一按分四舍五入，`roundMoney()` 负责消除浮点尾差
+- 按实计算项目未填写单价时在合计栏提示，复制前弹出确认
+- 删除/清空清单和标准页移除项目均提供撤销入口

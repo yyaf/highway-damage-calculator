@@ -2,6 +2,7 @@ var prices = require('../../data/prices.js')
 var calculator = require('../../utils/calculator.js')
 var usageTracker = require('../../utils/usage-tracker.js')
 var idMatcher = require('../../utils/calc-id-matcher.js')
+var search = require('../../utils/search.js')
 
 var CART_KEY = 'current_cart'
 
@@ -22,13 +23,29 @@ function writeCart(cart) {
   }
 }
 
+function countCart(cart) {
+  var count = 0
+  if (!cart) return count
+  for (var id in cart) {
+    if (cart.hasOwnProperty(id) && cart[id] > 0) count++
+  }
+  return count
+}
+
 var _pageDef = {
   data: {
     standardName: '',
     docCode: '',
     categories: [],
     activeCategoryId: '',
-    scrollTop: 0
+    scrollTop: 0,
+    standardItemCount: 0,
+    cartCount: 0,
+    searchKeyword: '',
+    isSearching: false,
+    searchResults: [],
+    undoVisible: false,
+    undoText: ''
   },
 
   onLoad: function (options) {
@@ -60,12 +77,16 @@ var _pageDef = {
     // 加载购物车并关联计算器 ID
     var cart = readCart()
     var categories = this._attachCalcInfo(std.categories, cart)
+    var total = 0
+    categories.forEach(function (cat) { total += cat.items.length })
 
     this.setData({
       standardName: std.name,
       docCode: std.docCode,
       categories: categories,
-      activeCategoryId: categories[0] ? categories[0].id : ''
+      activeCategoryId: categories[0] ? categories[0].id : '',
+      standardItemCount: total,
+      cartCount: countCart(cart)
     })
   },
 
@@ -74,6 +95,7 @@ var _pageDef = {
     if (!this._idMap) return
     var cart = readCart()
     this._refreshCartStatus(this.data.categories, cart)
+    this.setData({ cartCount: countCart(cart) })
   },
 
   // 给分类项目附加计算器 ID 和购物车状态
@@ -126,6 +148,87 @@ var _pageDef = {
     }
     if (Object.keys(data).length > 0) {
       this.setData(data)
+      if (this.data.isSearching) {
+        this._refreshSearchResults(this.data.searchKeyword, this.data.categories)
+      }
+    }
+  },
+
+  _buildSearchItems: function (categories) {
+    var items = []
+    categories.forEach(function (cat) {
+      cat.items.forEach(function (item) {
+        items.push(Object.assign({}, item, { categoryName: cat.name }))
+      })
+    })
+    return items
+  },
+
+  _refreshSearchResults: function (keyword, categories) {
+    var trimmed = String(keyword || '').trim()
+    if (!trimmed) {
+      this.setData({ isSearching: false, searchResults: [] })
+      return
+    }
+    var results = search.filterItems(this._buildSearchItems(categories), keyword, {})
+    this.setData({ isSearching: true, searchResults: results })
+  },
+
+  _findItemName: function (calcId, categories) {
+    for (var i = 0; i < categories.length; i++) {
+      var items = categories[i].items
+      for (var j = 0; j < items.length; j++) {
+        if (items[j]._calcId === calcId) return items[j].name
+      }
+    }
+    return ''
+  },
+
+  _invalidateUndo: function () {
+    if (this._undoTimer) {
+      clearTimeout(this._undoTimer)
+      this._undoTimer = null
+    }
+    this._undoSnapshot = null
+    if (this.data.undoVisible) {
+      this.setData({ undoVisible: false, undoText: '' })
+    }
+  },
+
+  _showUndo: function (text, cartSnapshot) {
+    if (this._undoTimer) clearTimeout(this._undoTimer)
+    this._undoSnapshot = Object.assign({}, cartSnapshot)
+    this.setData({ undoVisible: true, undoText: text })
+    var that = this
+    this._undoTimer = setTimeout(function () {
+      that._undoTimer = null
+      that._undoSnapshot = null
+      that.setData({ undoVisible: false, undoText: '' })
+    }, 4500)
+    if (this._undoTimer && typeof this._undoTimer.unref === 'function') {
+      this._undoTimer.unref()
+    }
+  },
+
+  onUndoRemove: function () {
+    if (!this._undoSnapshot) return
+    var cart = Object.assign({}, this._undoSnapshot)
+    if (this._undoTimer) clearTimeout(this._undoTimer)
+    this._undoTimer = null
+    this._undoSnapshot = null
+    if (!writeCart(cart)) {
+      wx.showToast({ title: '恢复失败', icon: 'none' })
+      return
+    }
+    var categories = this._attachCalcInfo(this.data.categories, cart)
+    this.setData({
+      categories: categories,
+      cartCount: countCart(cart),
+      undoVisible: false,
+      undoText: ''
+    })
+    if (this.data.isSearching) {
+      this._refreshSearchResults(this.data.searchKeyword, categories)
     }
   },
 
@@ -138,12 +241,29 @@ var _pageDef = {
     })
   },
 
-  // 切换添加/移除项目
+  onSearchInput: function (e) {
+    var keyword = e.detail.value || ''
+    this.setData({ searchKeyword: keyword })
+    this._refreshSearchResults(keyword, this.data.categories)
+  },
+
+  onClearStandardSearch: function () {
+    this.setData({
+      searchKeyword: '',
+      isSearching: false,
+      searchResults: []
+    })
+  },
+
+  // 点击整张项目卡片切换添加/移除
   onAddItem: function (e) {
     var calcId = e.currentTarget.dataset.calcId
     if (!calcId) return
 
+    this._invalidateUndo()
     var cart = Object.assign({}, readCart())
+    var previousCart = Object.assign({}, cart)
+    var itemName = this._findItemName(calcId, this.data.categories)
 
     if (cart[calcId] && cart[calcId] > 0) {
       // 已在购物车中 → 移除
@@ -154,9 +274,11 @@ var _pageDef = {
       }
 
       var categories = this._attachCalcInfo(this.data.categories, cart)
-      this.setData({ categories: categories })
-
-      wx.showToast({ title: '已从计算器移除', icon: 'success', duration: 1500 })
+      this.setData({ categories: categories, cartCount: countCart(cart) })
+      if (this.data.isSearching) {
+        this._refreshSearchResults(this.data.searchKeyword, categories)
+      }
+      this._showUndo('已移除：' + (itemName || '项目'), previousCart)
     } else {
       // 不在购物车中 → 添加
       cart = calculator.addItem(cart, calcId)
@@ -168,9 +290,12 @@ var _pageDef = {
       usageTracker.recordUsage(calcId)
 
       var categories = this._attachCalcInfo(this.data.categories, cart)
-      this.setData({ categories: categories })
+      this.setData({ categories: categories, cartCount: countCart(cart) })
+      if (this.data.isSearching) {
+        this._refreshSearchResults(this.data.searchKeyword, categories)
+      }
 
-      wx.showToast({ title: '已添加到计算器', icon: 'success', duration: 1500 })
+      wx.showToast({ title: '已添加到计算器', icon: 'success', duration: 1000 })
     }
   }
 }

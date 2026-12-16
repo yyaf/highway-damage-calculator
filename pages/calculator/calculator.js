@@ -8,10 +8,21 @@ function getAllItems() {
   var allItems = []
   prices.categories.forEach(function (cat) {
     cat.items.forEach(function (item) {
-      allItems.push(Object.assign({}, item, { categoryName: cat.name }))
+      allItems.push(Object.assign({}, item, {
+        categoryId: cat.id,
+        categoryName: cat.name
+      }))
     })
   })
   return allItems
+}
+
+function getCategoryFilters() {
+  var list = [{ id: 'common', name: '常用' }]
+  prices.categories.forEach(function (cat) {
+    list.push({ id: cat.id, name: cat.name })
+  })
+  return list
 }
 
 var _pageDef = {
@@ -21,6 +32,10 @@ var _pageDef = {
     searchKeyword: '',
     showDropdown: false,
     dropdownItems: [],
+    dropdownHeaderText: '',
+    categoryFilters: getCategoryFilters(),
+    activeCategoryId: 'common',
+    isSearching: false,
     displayCount: 0,
     total: 0,
     totalChinese: '',
@@ -32,7 +47,10 @@ var _pageDef = {
     editingPriceValue: 0,// 编辑中的实时单价
     customPrices: {},    // { itemId: customPrice } 自定义单价
     sourceLabel: { '1998': '38号', '1999': '263号', '2020': '352号' },
-    inputFocus: false
+    inputFocus: false,
+    incompleteCount: 0,
+    undoVisible: false,
+    undoText: ''
   },
 
   onLoad: function () {
@@ -82,14 +100,15 @@ var _pageDef = {
     this.refreshSelected()
     // 历史记录跳转过来时显示提示
     try {
-      if (wx.getStorageSync('show_history_toast')) {
+      var historyToast = wx.getStorageSync('show_history_toast')
+      if (historyToast) {
         wx.setStorageSync('show_history_toast', false)
-        wx.showToast({ title: '清单已复制' })
+        wx.showToast({ title: historyToast === 'restored' ? '清单已恢复' : '清单已复制' })
       }
     } catch (e) {}
     // 自定义 tabBar 选中状态
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 0 })
+      this.getTabBar().setData({ selected: 0, cartCount: this.data.selectedCount })
     }
   },
 
@@ -114,14 +133,14 @@ var _pageDef = {
     this.closeDropdown()
   },
 
-  // 打开浮层（加载全部物品按常用排序）
+  // 打开浮层（默认展示常用项目和分类入口）
   openDropdown: function () {
-    var sorted = search.filterItems(getAllItems(), '', usage.getUsageCounts())
     this.setData({
       showDropdown: true,
-      dropdownItems: sorted,
-      displayCount: sorted.length
+      searchKeyword: '',
+      activeCategoryId: 'common'
     })
+    this._refreshDropdown('', 'common')
   },
 
   // 关闭浮层
@@ -129,7 +148,37 @@ var _pageDef = {
     this.setData({
       showDropdown: false,
       searchKeyword: '',
+      activeCategoryId: 'common',
       inputFocus: false
+    })
+  },
+
+  _refreshDropdown: function (keyword, categoryId) {
+    var allItems = getAllItems()
+    var counts = usage.getUsageCounts()
+    var trimmed = String(keyword || '').trim()
+    var results = []
+    var headerText = ''
+
+    if (trimmed) {
+      results = search.filterItems(allItems, keyword, counts)
+      headerText = '找到 ' + results.length + ' 项 · 按相关度排序'
+    } else if (categoryId && categoryId !== 'common') {
+      var category = prices.categories.filter(function (cat) { return cat.id === categoryId })[0]
+      var categoryItems = allItems.filter(function (item) { return item.categoryId === categoryId })
+      results = search.filterItems(categoryItems, '', counts)
+      headerText = (category ? category.name : '分类') + ' · ' + results.length + ' 项'
+    } else {
+      var common = search.filterItems(allItems, '', counts)
+      results = common.slice(0, 20)
+      headerText = '常用项目 · 显示前 ' + results.length + ' 项'
+    }
+
+    this.setData({
+      dropdownItems: results,
+      displayCount: results.length,
+      dropdownHeaderText: headerText,
+      isSearching: !!trimmed
     })
   },
 
@@ -137,26 +186,47 @@ var _pageDef = {
   onSearchInput: function (e) {
     var keyword = e.detail.value || ''
     this.setData({ searchKeyword: keyword })
-    var sorted = search.filterItems(getAllItems(), keyword, usage.getUsageCounts())
-    this.setData({
-      dropdownItems: sorted,
-      displayCount: sorted.length
-    })
+    this._refreshDropdown(keyword, this.data.activeCategoryId)
   },
 
-  // 浮层内点击物品 — 直接 +1 并收起浮层
+  onSearchConfirm: function () {
+    this.setData({ inputFocus: false })
+  },
+
+  onClearSearch: function () {
+    this.setData({ searchKeyword: '', inputFocus: true })
+    this._refreshDropdown('', this.data.activeCategoryId)
+  },
+
+  onCategoryFilterTap: function (e) {
+    var categoryId = e.currentTarget.dataset.id
+    this.setData({
+      activeCategoryId: categoryId,
+      searchKeyword: '',
+      inputFocus: false
+    })
+    this._refreshDropdown('', categoryId)
+  },
+
+  onEmptyCta: function () {
+    this.openDropdown()
+    this.setData({ inputFocus: true })
+  },
+
+  // 浮层内点击物品 — 直接 +1，保持浮层打开便于连续添加
   onQuickAdd: function (e) {
+    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
     var cart = calc.addItem(Object.assign({}, this.data.cart), itemId)
     usage.recordUsage(itemId)
     this.setData({ cart: cart })
     this.refreshSelected()
     this.saveCart()
-    this.closeDropdown()
   },
 
   // 已选清单中增加数量
   onIncrease: function (e) {
+    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
     var cart = calc.addItem(Object.assign({}, this.data.cart), itemId)
     usage.recordUsage(itemId)
@@ -167,16 +237,26 @@ var _pageDef = {
 
   // 已选清单中减少数量
   onDecrease: function (e) {
+    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
-    var cart = calc.removeItem(Object.assign({}, this.data.cart), itemId)
+    var oldCart = Object.assign({}, this.data.cart)
+    var oldPrices = Object.assign({}, this.data.customPrices)
+    var oldQty = oldCart[itemId] || 0
+    var cart = calc.removeItem(Object.assign({}, oldCart), itemId)
     this.setData({ cart: cart })
     this.refreshSelected()
     this.saveCart()
+    if (oldQty > 0 && !cart[itemId]) {
+      this._showUndo('已移除：' + this._getItemName(itemId), oldCart, oldPrices)
+    }
   },
 
   // 直接删除该物品
   onRemoveItem: function (e) {
+    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
+    var oldCart = Object.assign({}, this.data.cart)
+    var oldPrices = Object.assign({}, this.data.customPrices)
     var cart = calc.setQuantity(Object.assign({}, this.data.cart), itemId, 0)
     var changes = { cart: cart }
     if (this.data.editingId === itemId) {
@@ -190,10 +270,12 @@ var _pageDef = {
     this.setData(changes)
     this.refreshSelected()
     this.saveCart()
+    this._showUndo('已移除：' + this._getItemName(itemId), oldCart, oldPrices)
   },
 
   // 开始手动编辑数量 — 点击数字切换为输入框
   onStartEditQty: function (e) {
+    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
     if (this.data.editingId && this.data.editingId !== itemId) {
       var cart = calc.setQuantity(Object.assign({}, this.data.cart), this.data.editingId, this.data.editingValue)
@@ -215,6 +297,7 @@ var _pageDef = {
 
   // 点击空白区域 — 保存编辑内容后退出编辑
   onCancelEdit: function () {
+    this._invalidateUndo()
     if (this.data.editingId) {
       var cart = calc.setQuantity(Object.assign({}, this.data.cart), this.data.editingId, this.data.editingValue)
       this.setData({ cart: cart, editingId: '', editingValue: 0 })
@@ -229,6 +312,7 @@ var _pageDef = {
 
   // 完成手动编辑数量
   onEndEditQty: function (e) {
+    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
     var val = parseInt(e.detail.value) || 0
     var cart = calc.setQuantity(Object.assign({}, this.data.cart), itemId, val)
@@ -245,14 +329,20 @@ var _pageDef = {
     var total = calc.getTotal(cart, priceMap, cp)
     var selectedList = calc.getDetail(cart, priceMap, cp)
     var totalChinese = calc.numberToChinese(total)
+    var incompleteItems = calc.getIncompleteItems(cart, priceMap, cp)
 
     this.setData({
       cart: cart,
       total: total,
       totalChinese: totalChinese,
       selectedCount: selectedList.length,
-      selectedList: selectedList
+      selectedList: selectedList,
+      incompleteCount: incompleteItems.length
     })
+
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().setData({ selected: 0, cartCount: selectedList.length })
+    }
   },
 
   saveCart: function () {
@@ -263,6 +353,57 @@ var _pageDef = {
     try { wx.setStorageSync('custom_prices', this.data.customPrices) } catch (e) {}
   },
 
+  _getItemName: function (itemId) {
+    var item = this.data.priceMap[itemId]
+    return item ? item.name : '项目'
+  },
+
+  _invalidateUndo: function () {
+    if (this._undoTimer) {
+      clearTimeout(this._undoTimer)
+      this._undoTimer = null
+    }
+    this._undoSnapshot = null
+    if (this.data.undoVisible) {
+      this.setData({ undoVisible: false, undoText: '' })
+    }
+  },
+
+  _showUndo: function (text, cartSnapshot, customPricesSnapshot) {
+    if (this._undoTimer) clearTimeout(this._undoTimer)
+    this._undoSnapshot = {
+      cart: Object.assign({}, cartSnapshot),
+      customPrices: Object.assign({}, customPricesSnapshot)
+    }
+    this.setData({ undoVisible: true, undoText: text })
+    var that = this
+    this._undoTimer = setTimeout(function () {
+      that._undoTimer = null
+      that._undoSnapshot = null
+      that.setData({ undoVisible: false, undoText: '' })
+    }, 4500)
+    if (this._undoTimer && typeof this._undoTimer.unref === 'function') {
+      this._undoTimer.unref()
+    }
+  },
+
+  onUndoRemove: function () {
+    if (!this._undoSnapshot) return
+    var snapshot = this._undoSnapshot
+    if (this._undoTimer) clearTimeout(this._undoTimer)
+    this._undoTimer = null
+    this._undoSnapshot = null
+    this.setData({
+      cart: Object.assign({}, snapshot.cart),
+      customPrices: Object.assign({}, snapshot.customPrices),
+      undoVisible: false,
+      undoText: ''
+    })
+    this.refreshSelected()
+    this.saveCart()
+    this.saveCustomPrices()
+  },
+
   // 清空全部
   onClearAll: function () {
     var that = this
@@ -271,6 +412,9 @@ var _pageDef = {
       content: '确定要清空所有已选项目吗？',
       success: function (res) {
         if (res.confirm) {
+          var oldCart = Object.assign({}, that.data.cart)
+          var oldPrices = Object.assign({}, that.data.customPrices)
+          that._invalidateUndo()
           that.setData({
             cart: {},
             customPrices: {},
@@ -282,6 +426,7 @@ var _pageDef = {
           that.refreshSelected()
           that.saveCart()
           that.saveCustomPrices()
+          that._showUndo('已清空清单', oldCart, oldPrices)
         }
       }
     })
@@ -306,6 +451,7 @@ var _pageDef = {
   // 保存正在编辑的单价
   _saveEditingPrice: function () {
     if (!this.data.editingPriceId) return
+    this._invalidateUndo()
     var pid = this.data.editingPriceId
     var val = calc.roundMoney(this.data.editingPriceValue || 0)
     var cp = Object.assign({}, this.data.customPrices)
@@ -321,6 +467,7 @@ var _pageDef = {
 
   // 完成单价编辑
   onEndEditPrice: function (e) {
+    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
     var val = calc.roundMoney(parseFloat(e.detail.value) || 0)
     var cp = Object.assign({}, this.data.customPrices)
@@ -338,6 +485,31 @@ var _pageDef = {
     var priceMap = this.data.priceMap
     var cart = calc.sanitizeCart(this.data.cart, priceMap)
     var cp = this.data.customPrices || {}
+    var incomplete = calc.getIncompleteItems(cart, priceMap, cp)
+    if (incomplete.length > 0) {
+      var that = this
+      wx.showModal({
+        title: '还有项目未填写单价',
+        content: '仍有 ' + incomplete.length + ' 项“按实计算”项目未填写单价，继续复制将按 0 元计算。',
+        confirmText: '仍然复制',
+        cancelText: '去填写',
+        success: function (res) {
+          if (res.confirm) {
+            that._copyReport(cart, priceMap, cp)
+          } else if (res.cancel) {
+            that.setData({
+              editingPriceId: incomplete[0].id,
+              editingPriceValue: 0
+            })
+          }
+        }
+      })
+      return
+    }
+    this._copyReport(cart, priceMap, cp)
+  },
+
+  _copyReport: function (cart, priceMap, cp) {
     var report = calc.formatReport(cart, priceMap, cp)
     if (!report) {
       wx.showToast({ title: '请先选择损坏项目', icon: 'none' })
@@ -348,7 +520,6 @@ var _pageDef = {
       data: report,
       success: function () {
         history.saveHistory(cart, total, report, cp)
-        wx.showToast({ title: '已复制到剪贴板' })
       },
       fail: function () {
         wx.showToast({ title: '复制失败', icon: 'error' })

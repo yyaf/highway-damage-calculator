@@ -22,6 +22,7 @@ function setup() {
     showModal: function () {},
     navigateTo: function () {},
     navigateBack: function () {},
+    switchTab: function () {},
     setNavigationBarTitle: function () {}
   }
 

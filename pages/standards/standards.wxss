@@ -1,51 +1,92 @@
 page {
   box-sizing: border-box;
-  padding-bottom: calc(100rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(112rpx + env(safe-area-inset-bottom));
 }
 
 .container {
   padding: 24rpx;
 }
 
+.standards-note {
+  margin-bottom: 20rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: #eef6ff;
+  color: #555;
+  font-size: 24rpx;
+  line-height: 1.6;
+}
+
 .standard-card {
   display: flex;
   align-items: center;
-  padding: 32rpx 24rpx;
+  padding: 28rpx 24rpx;
   margin-bottom: 20rpx;
+  border-radius: 16rpx;
+  box-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.05);
+}
+
+.standard-card-hover {
+  background: #f7f9fc;
 }
 
 .standard-icon {
-  font-size: 48rpx;
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   margin-right: 20rpx;
+  flex-shrink: 0;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.standard-icon-1998 {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.standard-icon-1999 {
+  background: #fff3e0;
+  color: #b45309;
+}
+
+.standard-icon-2020 {
+  background: #e3f2fd;
+  color: #1565c0;
 }
 
 .standard-info {
   flex: 1;
+  min-width: 0;
 }
 
 .standard-name {
   font-size: 30rpx;
-  font-weight: 500;
-  color: #333;
+  font-weight: 600;
+  color: #222;
   margin-bottom: 6rpx;
+  line-height: 1.4;
 }
 
 .standard-code {
   font-size: 24rpx;
   color: var(--primary);
-  margin-bottom: 4rpx;
+  margin-bottom: 6rpx;
 }
 
 .standard-count {
   font-size: 24rpx;
-  color: #999;
+  color: #777;
 }
 
 .standard-desc {
-  font-size: 22rpx;
-  color: #999;
-  margin-bottom: 4rpx;
-  line-height: 1.4;
+  font-size: 24rpx;
+  color: #666;
+  margin-bottom: 6rpx;
+  line-height: 1.5;
 }
 
 .newest-badge {
@@ -62,5 +103,7 @@ page {
 
 .standard-arrow {
   font-size: 36rpx;
-  color: #ccc;
+  color: #bbb;
+  margin-left: 8rpx;
+  flex-shrink: 0;
 }

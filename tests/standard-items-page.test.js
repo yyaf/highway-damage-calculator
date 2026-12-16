@@ -70,6 +70,7 @@ describe('standard-items 页面', function () {
       })
     })
     assert.strictEqual(total, 176)
+    assert.strictEqual(pageCtx.data.standardItemCount, 176)
   })
 
   it('同名多规格项目关联到各自正确的计算器项目', function () {
@@ -104,6 +105,37 @@ describe('standard-items 页面', function () {
     pageCtx.onShow()
     assert.strictEqual(findItem(pageCtx, '通信光缆38芯', '')._inCart, true)
     assert.strictEqual(findItem(pageCtx, '通信光缆48芯', '')._inCart, false)
+    assert.strictEqual(pageCtx.data.cartCount, 1)
+  })
+
+  it('标准内搜索定位项目并同步添加状态', function () {
+    pageCtx.onSearchInput({ detail: { value: '光缆 38' } })
+    assert.strictEqual(pageCtx.data.isSearching, true)
+    assert.strictEqual(pageCtx.data.searchResults[0]._calcId, 'fiber-38')
+
+    pageCtx.onAddItem({ currentTarget: { dataset: { calcId: 'fiber-38' } } })
+    assert.strictEqual(wxm.getStorageSync('current_cart')['fiber-38'], 1)
+    assert.strictEqual(pageCtx.data.searchResults[0]._inCart, true)
+    assert.strictEqual(pageCtx.data.cartCount, 1)
+    assert.strictEqual(findItem(pageCtx, '通信光缆38芯', '')._inCart, true)
+
+    pageCtx.onClearStandardSearch()
+    assert.strictEqual(pageCtx.data.isSearching, false)
+    assert.strictEqual(pageCtx.data.searchKeyword, '')
+  })
+
+  it('从标准页移除项目后支持撤销', function () {
+    pageCtx.onAddItem({ currentTarget: { dataset: { calcId: 'gr-sb-post' } } })
+    pageCtx.onAddItem({ currentTarget: { dataset: { calcId: 'gr-sb-post' } } })
+    assert.strictEqual(wxm.getStorageSync('current_cart')['gr-sb-post'], undefined)
+    assert.strictEqual(pageCtx.data.undoVisible, true)
+    assert.strictEqual(pageCtx.data.cartCount, 0)
+
+    pageCtx.onUndoRemove()
+    assert.strictEqual(wxm.getStorageSync('current_cart')['gr-sb-post'], 1)
+    assert.strictEqual(findItem(pageCtx, '单面波形梁钢护栏Gr-SB-2E(立柱)', '')._inCart, true)
+    assert.strictEqual(pageCtx.data.cartCount, 1)
+    assert.strictEqual(pageCtx.data.undoVisible, false)
   })
 
   it('storage 失败时不抛异常且不更新选中状态', function () {

@@ -1,10 +1,79 @@
 page {
-  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding-bottom: calc(112rpx + env(safe-area-inset-bottom));
+}
+
+/* 当前标准名称 */
+.standard-context {
+  flex-shrink: 0;
+  padding: 14rpx 24rpx;
+  background: #fff;
+  color: #555;
+  font-size: 24rpx;
+  line-height: 1.4;
+  border-bottom: 1rpx solid #f0f0f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 标准内搜索 */
+.standard-search-wrap {
+  flex-shrink: 0;
+  padding: 16rpx 24rpx;
+  background: #f5f5f5;
+}
+
+.standard-search-box {
+  display: flex;
+  align-items: center;
+  min-height: 80rpx;
+  box-sizing: border-box;
+  padding: 0 12rpx 0 22rpx;
+  background: #fff;
+  border-radius: 40rpx;
+  border: 2rpx solid #e2e6ec;
+}
+
+.standard-search-icon {
+  font-size: 26rpx;
+  margin-right: 10rpx;
+  flex-shrink: 0;
+}
+
+.standard-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 76rpx;
+  line-height: 76rpx;
+  font-size: 28rpx;
+  color: #222;
+}
+
+.standard-search-clear {
+  width: 72rpx;
+  height: 72rpx;
+  line-height: 68rpx;
+  text-align: center;
+  font-size: 42rpx;
+  color: #888;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.standard-search-clear-hover {
+  background: #f0f2f5;
+  color: #333;
 }
 
 /* Tab 外层容器，用于定位渐变遮罩 */
 .tabs-wrapper {
   position: relative;
+  flex-shrink: 0;
 }
 
 .category-tabs {
@@ -12,17 +81,18 @@ page {
   box-sizing: border-box;
   white-space: nowrap;
   background: #fff;
-  padding: 0 20rpx;
+  padding: 0 16rpx;
   border-bottom: 1rpx solid var(--border);
 }
 
-/* 下划线指示器风格 Tab */
 .category-tab {
   display: inline-block;
-  padding: 22rpx 20rpx;
-  border-bottom: 3rpx solid transparent;
+  min-height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 22rpx;
+  border-bottom: 4rpx solid transparent;
   font-size: 26rpx;
-  color: #888;
+  color: #777;
   flex-shrink: 0;
   white-space: nowrap;
   transition: color 0.2s;
@@ -30,11 +100,10 @@ page {
 
 .category-tab.active {
   color: var(--primary);
-  font-weight: 500;
+  font-weight: 600;
   border-bottom-color: var(--primary);
 }
 
-/* 右侧渐变遮罩 — 暗示可横向滚动 */
 .tab-gradient-mask {
   position: absolute;
   right: 0;
@@ -46,19 +115,37 @@ page {
   z-index: 1;
 }
 
+/* 列表区域 */
 .item-list {
-  height: calc(100vh - 280rpx - 100rpx - env(safe-area-inset-bottom));
+  flex: 1;
+  min-height: 0;
 }
 
-/* 项目卡片 — flex 行布局，右侧放添加按钮 */
+.empty-search {
+  padding: 100rpx 24rpx;
+  text-align: center;
+  color: #777;
+  font-size: 28rpx;
+}
+
 .readonly-card {
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  padding: 24rpx 32rpx;
+  min-height: 124rpx;
+  padding: 24rpx;
   margin: 12rpx 20rpx;
   background: #fff;
-  border-radius: 12rpx;
+  border-radius: 16rpx;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.04);
+}
+
+.readonly-card-hover {
+  background: #f7f9fc;
+}
+
+.readonly-card.in-cart-card {
+  border: 2rpx solid rgba(39, 174, 96, 0.25);
 }
 
 .readonly-info {
@@ -66,16 +153,28 @@ page {
   min-width: 0;
 }
 
+.readonly-category {
+  display: inline-block;
+  margin-bottom: 6rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: #f3f5f8;
+  color: #777;
+  font-size: 22rpx;
+}
+
 .readonly-name {
-  font-size: 28rpx;
-  font-weight: 500;
-  color: #333;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #222;
+  line-height: 1.4;
 }
 
 .readonly-spec {
   font-size: 24rpx;
-  color: #999;
+  color: #666;
   margin-top: 4rpx;
+  line-height: 1.4;
 }
 
 .readonly-price {
@@ -85,30 +184,58 @@ page {
 }
 
 .price-calc {
-  color: #999;
+  color: #777;
   font-style: italic;
 }
 
-/* 添加到计算器按钮 */
+/* 添加到计算器按钮 — 整张卡片可点击 */
 .add-btn {
-  width: 56rpx;
-  height: 56rpx;
+  width: 72rpx;
+  height: 72rpx;
   border-radius: 50%;
   background: var(--primary);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 28rpx;
+  font-size: 36rpx;
   font-weight: 300;
   flex-shrink: 0;
   margin-left: 16rpx;
 }
 
-.add-btn-hover {
-  opacity: 0.8;
-}
-
 .add-btn.in-cart {
   background: #27ae60;
+}
+
+/* 撤销操作栏 */
+.undo-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(112rpx + env(safe-area-inset-bottom));
+  z-index: 998;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 24rpx;
+  background: #2f3542;
+  color: #fff;
+  font-size: 26rpx;
+}
+
+.undo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-btn {
+  color: #9ecbff;
+  font-weight: 600;
+  padding: 16rpx 24rpx;
+  margin: -16rpx -8rpx -16rpx 0;
+  flex-shrink: 0;
 }

@@ -1,9 +1,3 @@
-<!-- 页面标题 -->
-<view class="page-header">
-  <view class="page-title">我的</view>
-  <view class="page-subtitle">计算历史 · 关于工具</view>
-</view>
-
 <view class="container">
   <!-- 历史记录 -->
   <view class="section">
@@ -14,15 +8,18 @@
 
     <view wx:if="{{historyList.length === 0}}" class="empty-history">
       <text class="empty-history-text">暂无计算记录</text>
-      <text class="empty-history-hint">前往「计算」页面添加损坏项目即可生成记录</text>
+      <text class="empty-history-hint">前往「计算」页面添加损坏项目并复制清单后会生成记录</text>
     </view>
 
     <view class="history-item" wx:for="{{historyList}}" wx:key="id" wx:for-item="h">
-      <view class="history-info" data-id="{{h.id}}" bindtap="onViewHistory">
-        <view class="history-time">{{h.time}}</view>
-        <view class="history-summary">{{h.itemCount}} 项损坏</view>
+      <view class="history-main" hover-class="history-main-hover" data-id="{{h.id}}" bindtap="onViewHistory">
+        <view class="history-info">
+          <view class="history-time">{{h.time}}</view>
+          <view class="history-summary">{{h.itemCount}} 项损坏 · 点击查看详情</view>
+        </view>
+        <view class="history-total">¥{{h.total}}</view>
+        <view class="history-arrow">›</view>
       </view>
-      <view class="history-total">¥{{h.total}}</view>
       <view class="history-delete" data-id="{{h.id}}" catchtap="onDeleteHistory">✕</view>
     </view>
   </view>
@@ -41,20 +38,23 @@
       </view>
     </view>
     <view class="desc-card">
-      <view class="desc-label">功能描述</view>
-      <view class="feature-list">
+      <view class="feature-toggle" bindtap="onToggleFeatures">
+        <text class="desc-label">功能描述</text>
+        <text class="feature-toggle-text">{{showFeatures ? '收起 ▲' : '展开 ▼'}}</text>
+      </view>
+      <view class="feature-list" wx:if="{{showFeatures}}">
         <view class="feature-item">1. 内置粤交路〔1998〕38 号、粤交路〔1999〕263 号及粤公路函〔2020〕352 号共 282 项赔偿标准，三份标准项目独立展示，同名项目分别标注来源</view>
-        <view class="feature-item">2. 关键词模糊搜索路产项目，支持多关键词和不连续匹配，按相关度与使用频次排序，点击即添加</view>
+        <view class="feature-item">2. 支持关键词模糊搜索、多关键词、分类筛选和常用项目排序，可连续添加多个项目</view>
         <view class="feature-item">3. 数量支持加减调节及手动输入，实时计算小计与合计</view>
         <view class="feature-item">4. 合计金额同时显示阿拉伯数字与中文大写（财务规范格式）</view>
         <view class="feature-item">5. 一键复制赔偿清单至剪贴板，生成规范文本报告</view>
-        <view class="feature-item">6. 自动记录计算历史，支持回顾与再次复制</view>
+        <view class="feature-item">6. 自动记录计算历史，支持查看明细、复制清单和恢复清单</view>
         <view class="feature-item">7. 每个项目标明文件来源（38号 / 263号 / 352号），一目了然</view>
-        <view class="feature-item">8. 按实计算项目支持自定义输入单价，自动参与金额计算</view>
-        <view class="feature-item">9. 复制清单金额去除多余小数位，格式简洁清晰</view>
-        <view class="feature-item">10. 三份标准间项目自动关联，标准页添加项目精准对应计算器项目</view>
-        <view class="feature-item">11. 自定义 TabBar，三页切换流畅</view>
-        <view class="feature-item">12. 核心逻辑配备 238 个单元测试，保障计算准确性</view>
+        <view class="feature-item">8. 按实计算项目支持自定义输入单价，未填写时会明确提示</view>
+        <view class="feature-item">9. 删除或清空清单后支持撤销，降低误操作风险</view>
+        <view class="feature-item">10. 标准详情页支持搜索项目，并可从详情页直接加入计算器</view>
+        <view class="feature-item">11. 三份标准间项目自动关联，标准页添加项目精准对应计算器项目</view>
+        <view class="feature-item">12. 核心逻辑配备 260 个单元测试，保障计算准确性</view>
       </view>
       <view class="desc-divider"></view>
       <view class="desc-label">数据说明</view>
@@ -75,5 +75,41 @@
       <view class="disclaimer-text">3. 涉及具体赔偿事宜，请以相关主管部门的正式文件或专业评估意见为准。</view>
       <view class="disclaimer-text">4. 开发者不对因使用本工具产生的任何直接或间接损失承担责任。</view>
     </view>
+  </view>
+</view>
+
+<!-- 历史清单详情 -->
+<view class="history-detail-mask" wx:if="{{detailVisible}}" bindtap="onCloseHistoryDetail" catchtouchmove="preventMove"></view>
+<view class="history-detail-panel" wx:if="{{detailVisible}}">
+  <view class="detail-header">
+    <view>
+      <view class="detail-title">历史清单</view>
+      <view class="detail-time">{{detailTime}}</view>
+    </view>
+    <view class="detail-close" bindtap="onCloseHistoryDetail">关闭</view>
+  </view>
+
+  <scroll-view class="detail-list" scroll-y>
+    <view class="detail-item" wx:for="{{detailItems}}" wx:key="id" wx:for-item="d">
+      <view class="detail-item-main">
+        <view class="detail-item-name">
+          {{d.name}}
+          <text class="source-tag source-{{d.source}}">{{d.sourceLabel}}</text>
+        </view>
+        <view class="detail-item-spec" wx:if="{{d.spec}}">{{d.spec}}</view>
+        <view class="detail-item-price">¥{{d.effectivePrice}} / {{d.unit}} × {{d.quantity}}</view>
+      </view>
+      <view class="detail-item-subtotal">¥{{d.subtotal}}</view>
+    </view>
+    <view wx:if="{{detailItems.length === 0}}" class="detail-empty">该记录无可显示明细</view>
+  </scroll-view>
+
+  <view class="detail-total-row">
+    <text>合计</text>
+    <text class="detail-total">¥{{detailTotal}}</text>
+  </view>
+  <view class="detail-actions">
+    <view class="detail-btn detail-btn-secondary" hover-class="detail-btn-hover" bindtap="onCopyHistoryDetail">复制清单</view>
+    <view class="detail-btn detail-btn-primary" hover-class="detail-btn-hover" bindtap="onRestoreHistory">恢复为当前清单</view>
   </view>
 </view>

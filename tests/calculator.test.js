@@ -343,6 +343,25 @@ describe('calculator.js 计算逻辑', function () {
     })
   })
 
+  describe('getIncompleteItems(cart, priceMap, customPrices)', function () {
+    it('识别未填写单价的按实计算项目', function () {
+      var list = calc.getIncompleteItems({ 'post-gantry': 2 }, priceMap, {})
+      assert.strictEqual(list.length, 1)
+      assert.strictEqual(list[0].id, 'post-gantry')
+      assert.strictEqual(list[0].quantity, 2)
+    })
+
+    it('填写自定义单价后不再算作待填写', function () {
+      var list = calc.getIncompleteItems({ 'post-gantry': 2 }, priceMap, { 'post-gantry': 300 })
+      assert.strictEqual(list.length, 0)
+    })
+
+    it('固定单价项目和 0 数量项目不计入', function () {
+      var list = calc.getIncompleteItems({ 'tri-130-high': 2, 'post-gantry': 0 }, priceMap, {})
+      assert.strictEqual(list.length, 0)
+    })
+  })
+
   // ── sourceLabel ──
   describe('sourceLabel(source)', function () {
     it("1998 → '38号'", function () {
