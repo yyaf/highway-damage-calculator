@@ -39,21 +39,43 @@ function setQuantity(cart, itemId, n) {
   return cart
 }
 
+// 金额统一按分四舍五入，避免 0.1 * 3 等浮点尾差
+function roundMoney(num) {
+  var n = parseFloat(num)
+  if (!isFinite(n)) return 0
+  var offset = n >= 0 ? 1e-9 : -1e-9
+  return Math.round((n + offset) * 100) / 100
+}
+
+// 清理已失效或非法的购物车条目
+function sanitizeCart(cart, priceMap) {
+  var clean = {}
+  if (!cart || !priceMap) return clean
+  for (var id in cart) {
+    if (!cart.hasOwnProperty(id)) continue
+    var qty = parseInt(cart[id], 10)
+    if (priceMap[id] && qty > 0) {
+      clean[id] = qty
+    }
+  }
+  return clean
+}
+
 function getSubtotal(itemId, quantity, priceMap, customPrices) {
   var item = priceMap[itemId]
   if (!item) return 0
-  var price = (customPrices && customPrices[itemId]) ? customPrices[itemId] : (item.price || 0)
-  return price * (quantity || 0)
+  var price = roundMoney((customPrices && customPrices[itemId]) ? customPrices[itemId] : (item.price || 0))
+  return roundMoney(price * (quantity || 0))
 }
 
 function getTotal(cart, priceMap, customPrices) {
   var total = 0
   for (var id in cart) {
-    if (cart[id] > 0) {
+    if (cart.hasOwnProperty(id) && cart[id] > 0) {
       total += getSubtotal(id, cart[id], priceMap, customPrices)
     }
   }
-  return total
+  return roundMoney(total)
 }
 
 function getDetail(cart, priceMap, customPrices) {
@@ -62,7 +84,7 @@ function getDetail(cart, priceMap, customPrices) {
     if (cart[id] > 0) {
       var item = priceMap[id]
       if (item) {
-        var effPrice = (customPrices && customPrices[id]) ? customPrices[id] : (item.price || 0)
+        var effPrice = roundMoney((customPrices && customPrices[id]) ? customPrices[id] : (item.price || 0))
         list.push({
           id: id,
           name: item.name,
@@ -72,7 +94,7 @@ function getDetail(cart, priceMap, customPrices) {
           source: item.source,
           effectivePrice: effPrice,
           quantity: cart[id],
-          subtotal: effPrice * cart[id]
+          subtotal: roundMoney(effPrice * cart[id])
         })
       }
     }
@@ -80,10 +102,10 @@ function getDetail(cart, priceMap, customPrices) {
   return list
 }
 
-function getSelectedCount(cart) {
+function getSelectedCount(cart, priceMap) {
   var count = 0
   for (var id in cart) {
-    if (cart[id] > 0) {
+    if (cart.hasOwnProperty(id) && cart[id] > 0 && (!priceMap || priceMap[id])) {
       count++
     }
   }
@@ -110,31 +132,39 @@ function formatReport(cart, priceMap, customPrices) {
 
   var total = 0
   detail.forEach(function (d) { total += d.subtotal })
+  total = roundMoney(total)
 
   return '路产损坏清单：' + items + '。路损金额合计：¥' + formatMoney(total) + '元。'
 }
 
 function formatMoney(num) {
-  var n = parseFloat(num)
-  if (isNaN(n)) return '0'
+  var n = roundMoney(num)
   // 去掉末尾多余的零：1234.50 → 1234.5, 1234.00 → 1234
-  return n.toFixed(10).replace(/\.?0+$/, '')
+  return n.toFixed(2).replace(/\.?0+$/, '')
 }
 
 // 数字转中文大写金额
 function numberToChinese(num) {
-  if (num === 0) return '零元整'
-
   var digits = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖']
   var radices = ['', '拾', '佰', '仟']
-  var bigRadices = ['', '万', '亿']
+  var bigRadices = ['', '万', '亿', '万亿', '亿亿']
 
   var n = parseFloat(num)
-  if (isNaN(n)) return ''
+  if (!isFinite(n)) return ''
 
-  // 分离整数和小数
+  n = roundMoney(n)
+  if (n === 0) return '零元整'
+
+  var negative = n < 0
+  if (negative) n = -n
+
+  // 分离整数和分，避免浮点误差导致角/分越界
   var intPart = Math.floor(n)
-  var decPart = Math.round((n - intPart) * 100)
+  var cents = Math.round((n - intPart) * 100)
+  if (cents === 100) {
+    intPart += 1
+    cents = 0
+  }
 
   var result = ''
 
@@ -151,6 +181,8 @@ function numberToChinese(num) {
       var d = parseInt(strInt[i])    // 当前数字
       var quotient = Math.floor(p / 4)  // 万/亿 层级
       var modulus = p % 4             // 个十百千
+
+      if (quotient >= bigRadices.length) return ''
 
       if (d === 0) {
         zeroCount++
@@ -173,17 +205,18 @@ function numberToChinese(num) {
   result += '元'
 
   // 处理小数部分
-  if (decPart === 0) {
+  if (cents === 0) {
     result += '整'
   } else {
-    var jiao = Math.floor(decPart / 10)
-    var fen = decPart % 10
+    var jiao = Math.floor(cents / 10)
+    var fen = cents % 10
     if (jiao > 0) result += digits[jiao] + '角'
+    else if (intPart > 0 && fen > 0) result += '零'
     if (fen > 0) result += digits[fen] + '分'
     if (jiao > 0 && fen === 0) result += '整'
   }
 
-  return result
+  return (negative ? '负' : '') + result
 }
 
 module.exports = {
@@ -191,6 +224,8 @@ module.exports = {
   addItem: addItem,
   removeItem: removeItem,
   setQuantity: setQuantity,
+  roundMoney: roundMoney,
+  sanitizeCart: sanitizeCart,
   getSubtotal: getSubtotal,
   getTotal: getTotal,
   getDetail: getDetail,

@@ -100,13 +100,12 @@ describe('calculator page 状态管理', function () {
       assert.strictEqual(pageCtx.data.selectedList.length, 1)
     })
 
-    it('不存在的 itemId 从详情列表排除但仍计入 count', function () {
+    it('不存在的 itemId 会被清理，不计入 count', function () {
       pageCtx.data.cart = { 'tri-130-high': 1, 'non-existent': 5 }
       pageCtx.refreshSelected()
-      // getSelectedCount 统计所有 qty>0 的 cart key（不论是否在 priceMap 中）
-      assert.strictEqual(pageCtx.data.selectedCount, 2)
-      // getDetail 排除不在 priceMap 中的项目
+      assert.strictEqual(pageCtx.data.selectedCount, 1)
       assert.strictEqual(pageCtx.data.selectedList.length, 1)
+      assert.deepStrictEqual(pageCtx.data.cart, { 'tri-130-high': 1 })
     })
 
     it('totalChinese 为中文大写金额', function () {
@@ -115,6 +114,26 @@ describe('calculator page 状态管理', function () {
       // 2120 → 贰仟壹佰贰拾元整
       assert.ok(pageCtx.data.totalChinese.indexOf('贰') !== -1)
       assert.ok(pageCtx.data.totalChinese.indexOf('元') !== -1)
+    })
+  })
+
+  describe('onLoad / onShow — 恢复本地状态', function () {
+    it('onLoad 恢复有效购物车和自定义单价，并清理失效项目', function () {
+      wxm.setStorageSyncValue('current_cart', { 'tri-130-high': 2, 'ghost-item': 5 })
+      wxm.setStorageSyncValue('custom_prices', { 'tri-130-high': 1000 })
+      pageCtx.onLoad()
+      assert.deepStrictEqual(pageCtx.data.cart, { 'tri-130-high': 2 })
+      assert.strictEqual(pageCtx.data.total, 2000)
+      assert.strictEqual(pageCtx.data.selectedCount, 1)
+      assert.deepStrictEqual(wxm.getStorageSync('current_cart'), { 'tri-130-high': 2 })
+    })
+
+    it('onShow 从标准页返回后同步购物车', function () {
+      wxm.setStorageSyncValue('current_cart', { 'fiber-38': 1, 'ghost-item': 2 })
+      pageCtx.onShow()
+      assert.strictEqual(pageCtx.data.selectedCount, 1)
+      assert.strictEqual(pageCtx.data.selectedList[0].id, 'fiber-38')
+      assert.deepStrictEqual(wxm.getStorageSync('current_cart'), { 'fiber-38': 1 })
     })
   })
 
@@ -165,6 +184,15 @@ describe('calculator page 状态管理', function () {
       assert.strictEqual(saved['tri-130-high'], 1)
     })
 
+    it('onIncrease 不直接修改原 cart 对象', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1 }
+      var original = pageCtx.data.cart
+      var mockEvent = { currentTarget: { dataset: { id: 'tri-130-high' } } }
+      pageCtx.onIncrease(mockEvent)
+      assert.strictEqual(original['tri-130-high'], 1)
+      assert.notStrictEqual(pageCtx.data.cart, original)
+    })
+
     it('onDecrease 减少数量', function () {
       pageCtx.data.cart = { 'tri-130-high': 2 }
       var mockEvent = { currentTarget: { dataset: { id: 'tri-130-high' } } }
@@ -178,6 +206,15 @@ describe('calculator page 状态管理', function () {
       pageCtx.onDecrease(mockEvent)
       assert.strictEqual(pageCtx.data.cart['tri-130-high'], undefined)
       assert.strictEqual('tri-130-high' in pageCtx.data.cart, false)
+    })
+
+    it('onDecrease 不直接修改原 cart 对象', function () {
+      pageCtx.data.cart = { 'tri-130-high': 2 }
+      var original = pageCtx.data.cart
+      var mockEvent = { currentTarget: { dataset: { id: 'tri-130-high' } } }
+      pageCtx.onDecrease(mockEvent)
+      assert.strictEqual(original['tri-130-high'], 2)
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], 1)
     })
   })
 
@@ -278,6 +315,28 @@ describe('calculator page 状态管理', function () {
       assert.strictEqual(pageCtx.data.customPrices['tri-130-high'], 500)
       assert.strictEqual(pageCtx.data.editingPriceId, '')
     })
+
+    it('打开数量编辑后直接点空白应保留原数量，不能误删', function () {
+      pageCtx.data.cart = { 'tri-130-high': 5 }
+      pageCtx.refreshSelected()
+      pageCtx.onStartEditQty({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      assert.strictEqual(pageCtx.data.editingValue, 5)
+      pageCtx.onCancelEdit()
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], 5)
+      assert.strictEqual(pageCtx.data.editingId, '')
+      assert.strictEqual(pageCtx.data.editingValue, 0)
+    })
+
+    it('从一个数量编辑切换到另一个项目时保存前一项', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1, 'tri-130-eng': 1 }
+      pageCtx.refreshSelected()
+      pageCtx.onStartEditQty({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      pageCtx.onEditQtyInput({ detail: { value: '4' } })
+      pageCtx.onStartEditQty({ currentTarget: { dataset: { id: 'tri-130-eng' } } })
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], 4)
+      assert.strictEqual(pageCtx.data.editingId, 'tri-130-eng')
+      assert.strictEqual(pageCtx.data.editingValue, 1)
+    })
   })
 
   describe('customPrices — 自定义单价编辑', function () {
@@ -302,6 +361,31 @@ describe('calculator page 状态管理', function () {
       }
       pageCtx.onEndEditPrice(mockEvent)
       assert.strictEqual(pageCtx.data.customPrices['tri-130-high'], undefined)
+    })
+
+    it('自定义单价按分四舍五入，合计避免浮点尾差', function () {
+      pageCtx.data.cart = { 'tri-130-high': 3 }
+      var mockEvent = {
+        currentTarget: { dataset: { id: 'tri-130-high' } },
+        detail: { value: '0.1' }
+      }
+      pageCtx.onEndEditPrice(mockEvent)
+      assert.strictEqual(pageCtx.data.customPrices['tri-130-high'], 0.1)
+      assert.strictEqual(pageCtx.data.total, 0.3)
+      assert.strictEqual(pageCtx.data.selectedList[0].subtotal, 0.3)
+      assert.strictEqual(pageCtx.data.totalChinese, '零元叁角整')
+    })
+
+    it('编辑单价输入 1.005 保存为 1.01', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1 }
+      var mockEvent = {
+        currentTarget: { dataset: { id: 'tri-130-high' } },
+        detail: { value: '1.005' }
+      }
+      pageCtx.onEndEditPrice(mockEvent)
+      assert.strictEqual(pageCtx.data.customPrices['tri-130-high'], 1.01)
+      assert.strictEqual(pageCtx.data.total, 1.01)
+      assert.strictEqual(pageCtx.data.totalChinese, '壹元零壹分')
     })
   })
 
@@ -343,6 +427,44 @@ describe('calculator page 状态管理', function () {
 
       var savedHistory = wxm.getStorageSync('calc_history')
       assert.strictEqual(savedHistory.length, 2, '不同购物车应各自生成一条记录')
+    })
+  })
+
+  describe('搜索 — 模糊匹配与使用频次', function () {
+    it('onSearchInput 支持不连续关键词', function () {
+      pageCtx.onSearchInput({ detail: { value: '反光牌' } })
+      assert.ok(pageCtx.data.dropdownItems.length > 0)
+      assert.ok(pageCtx.data.dropdownItems.some(function (item) {
+        return item.name === '三角形反光标志牌'
+      }))
+      assert.strictEqual(pageCtx.data.displayCount, pageCtx.data.dropdownItems.length)
+    })
+
+    it('onSearchInput 支持多关键词并定位到正确规格', function () {
+      pageCtx.onSearchInput({ detail: { value: '2020 光缆 38' } })
+      assert.ok(pageCtx.data.dropdownItems.length > 0)
+      assert.strictEqual(pageCtx.data.dropdownItems[0].id, 'fiber-38')
+    })
+
+    it('onSearchInput 保留输入中的空格，便于连续输入多个关键词', function () {
+      pageCtx.onSearchInput({ detail: { value: '2020 ' } })
+      assert.strictEqual(pageCtx.data.searchKeyword, '2020 ')
+      assert.ok(pageCtx.data.dropdownItems.length > 0)
+    })
+
+    it('openDropdown 在空关键词时按使用频次排序', function () {
+      wxm.setStorageSyncValue('usage_count', { 'fiber-4': 99 })
+      pageCtx.openDropdown()
+      assert.strictEqual(pageCtx.data.dropdownItems.length, 282)
+      assert.strictEqual(pageCtx.data.dropdownItems[0].id, 'fiber-4')
+    })
+
+    it('onSearchInput 清空关键词后恢复全部项目', function () {
+      pageCtx.onSearchInput({ detail: { value: '光缆' } })
+      assert.ok(pageCtx.data.dropdownItems.length < 282)
+      pageCtx.onSearchInput({ detail: { value: '' } })
+      assert.strictEqual(pageCtx.data.dropdownItems.length, 282)
+      assert.strictEqual(pageCtx.data.displayCount, 282)
     })
   })
 })

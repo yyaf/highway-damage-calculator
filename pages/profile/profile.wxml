@@ -43,8 +43,8 @@
     <view class="desc-card">
       <view class="desc-label">功能描述</view>
       <view class="feature-list">
-        <view class="feature-item">1. 内置粤交路〔1998〕38 号、粤交路〔1999〕263 号及粤公路函〔2020〕352 号共 280 余项赔偿标准，三份标准项目独立展示，同名项目分别标注来源</view>
-        <view class="feature-item">2. 关键词搜索路产项目，按使用频次智能排序，点击即添加</view>
+        <view class="feature-item">1. 内置粤交路〔1998〕38 号、粤交路〔1999〕263 号及粤公路函〔2020〕352 号共 282 项赔偿标准，三份标准项目独立展示，同名项目分别标注来源</view>
+        <view class="feature-item">2. 关键词模糊搜索路产项目，支持多关键词和不连续匹配，按相关度与使用频次排序，点击即添加</view>
         <view class="feature-item">3. 数量支持加减调节及手动输入，实时计算小计与合计</view>
         <view class="feature-item">4. 合计金额同时显示阿拉伯数字与中文大写（财务规范格式）</view>
         <view class="feature-item">5. 一键复制赔偿清单至剪贴板，生成规范文本报告</view>
@@ -52,9 +52,9 @@
         <view class="feature-item">7. 每个项目标明文件来源（38号 / 263号 / 352号），一目了然</view>
         <view class="feature-item">8. 按实计算项目支持自定义输入单价，自动参与金额计算</view>
         <view class="feature-item">9. 复制清单金额去除多余小数位，格式简洁清晰</view>
-        <view class="feature-item">10. 三份标准间项目自动关联，100% ID 匹配覆盖率（7 策略级联匹配）</view>
+        <view class="feature-item">10. 三份标准间项目自动关联，标准页添加项目精准对应计算器项目</view>
         <view class="feature-item">11. 自定义 TabBar，三页切换流畅</view>
-        <view class="feature-item">12. 核心逻辑配备 223 个单元测试，保障计算准确性</view>
+        <view class="feature-item">12. 核心逻辑配备 238 个单元测试，保障计算准确性</view>
       </view>
       <view class="desc-divider"></view>
       <view class="desc-label">数据说明</view>

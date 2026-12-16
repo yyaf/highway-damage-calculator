@@ -1,215 +1,131 @@
 var prices = require('../data/prices.js')
 
-// 模块级缓存：lookup structures 数据纯静态，全局只构建一次
+// 模块级缓存：原始数据静态，全局只构建一次
 var _cachedLookup = null
 
-// ── 术语规范化 ──
+// 名称经过标准改写、无法只靠文本匹配的项目
+var SOURCE_ALIASES = {
+  '1998|污染公路（油类品、化学物品-水泥路面）|': 'pollute-oil-cc-1998',
+  '1998|污染公路（油类品、化学物品-沥青路面）|': 'pollute-oil-ac-1998',
+  '1998|污染公路（其它物品）|': 'pollute-other-1998'
+}
+
+// 统一建材术语和常见异体写法
 function normalizeTerm(text) {
-  return text
+  return String(text || '')
+    .toLowerCase()
     .replace(/水泥钢筋砼/g, '钢筋混凝土')
     .replace(/水泥钢筋混凝土/g, '钢筋混凝土')
     .replace(/钢筋砼/g, '钢筋混凝土')
     .replace(/砼/g, '混凝土')
+    .replace(/其它/g, '其他')
 }
 
-// ── 提取名称中括号内的规格 ──
-function extractParenSpec(name) {
-  var m = name.match(/[（(]([^）)]+)[）)]/)
-  if (m) {
-    return {
-      cleanName: name.replace(/[（(][^）)]+[）)]/, '').trim(),
-      extractedSpec: m[1].trim()
-    }
-  }
-  return null
+// 用于模糊比较的紧凑文本：忽略标点、空格、直径符号和大小写
+function normalizeText(text) {
+  return normalizeTerm(text)
+    .replace(/[（）()\[\]{}<>《》,，、。.;；:：\-—_/\\|*×+~!！?？'"“”‘’\s]/g, '')
+    .replace(/[ΦφØø]/g, '')
 }
 
-// ── 提取数字后缀规格（如 通信光缆48芯 → name=通信光缆, spec=48芯）──
-function extractDigitSpec(name) {
-  var m = name.match(/^(.+?)(\d+\D*)$/)
-  if (m && m[1].length > 1) {
-    return { cleanName: m[1], digitSpec: m[2] }
-  }
-  return null
+function withoutFillers(text) {
+  return text.replace(/[带含]/g, '')
 }
 
-// ── 中文 bigram 提取（用于模糊匹配）──
-function extractBigrams(text) {
-  var bigrams = []
-  for (var i = 0; i < text.length - 1; i++) {
-    var ch1 = text.charCodeAt(i)
-    var ch2 = text.charCodeAt(i + 1)
-    // 只保留中文字符的 bigram（Unicode 范围 0x4E00-0x9FFF）
-    if (ch1 >= 0x4E00 && ch1 <= 0x9FFF && ch2 >= 0x4E00 && ch2 <= 0x9FFF) {
-      bigrams.push(text.charAt(i) + text.charAt(i + 1))
-    }
-  }
-  return bigrams
-}
-
-// ── 多策略查找计算器 ID ──
-// masterList: [{ id, name, spec }]
-// idMap: { 'name|spec' → id }  精确查找表
-function findCalcId(itemName, itemSpec, idMap, masterList, source) {
-  var key, paren, normName, normSpec, revName, ds, i, item
-
-  // 1. 精确匹配
-  // 1a. 如果提供了 source，优先 source-aware 精确匹配
-  if (source) {
-    key = itemName + '|' + itemSpec + '|' + source
-    if (idMap[key]) return idMap[key]
-  }
-  // 1b. 尝试所有三个来源（1998, 1999, 2020）
-  var sources = ['1998', '1999', '2020']
-  for (var si = 0; si < sources.length; si++) {
-    key = itemName + '|' + itemSpec + '|' + sources[si]
-    if (idMap[key]) return idMap[key]
-  }
-
-  // 2. 括号规格提取 — 标准数据中名称含 (xxx) 或 （xxx）
-  paren = extractParenSpec(itemName)
-  if (paren) {
-    // 用两种括号风格重建名称尝试匹配
-    var fullParenName = paren.cleanName + '（' + paren.extractedSpec + '）'  // （）
-    var halfParenName = paren.cleanName + '(' + paren.extractedSpec + ')'             // ()
-    key = fullParenName + '|' + itemSpec
-    if (idMap[key]) return idMap[key]
-    key = halfParenName + '|' + itemSpec
-    if (idMap[key]) return idMap[key]
-    // 提取的规格作为 spec
-    key = paren.cleanName + '|' + paren.extractedSpec
-    if (idMap[key]) return idMap[key]
-    key = paren.cleanName + '|' + itemSpec
-    if (idMap[key]) return idMap[key]
-  }
-
-  // 3. 术语规范化（砼↔混凝土、钢筋砼↔钢筋混凝土、水泥钢筋砼→钢筋混凝土）
-  normName = normalizeTerm(itemName)
-  normSpec = normalizeTerm(itemSpec)
-  if (normName !== itemName || normSpec !== itemSpec) {
-    key = normName + '|' + normSpec
-    if (idMap[key]) return idMap[key]
-    key = normName + '|' + itemSpec
-    if (idMap[key]) return idMap[key]
-    key = itemName + '|' + normSpec
-    if (idMap[key]) return idMap[key]
-  }
-  // 反向：混凝土 → 砼
-  revName = normName.replace(/混凝土/g, '砼')
-  if (revName !== normName) {
-    key = revName + '|' + itemSpec
-    if (idMap[key]) return idMap[key]
-  }
-
-  // 4. (桥) 后缀 — 计算器为桥护栏项目统一加了此后缀
-  key = itemName + '(桥)|' + itemSpec
-  if (idMap[key]) return idMap[key]
-
-  // 5. 空格/数字分隔规格提取
-  // 5a. 空格分隔
-  var spaceIdx = itemName.lastIndexOf(' ')
-  if (spaceIdx > 0 && spaceIdx < itemName.length - 1) {
-    var baseName = itemName.substring(0, spaceIdx)
-    var extraSpec = itemName.substring(spaceIdx + 1)
-    key = baseName + '|' + extraSpec
-    if (idMap[key]) return idMap[key]
-    key = baseName + '|' + itemSpec
-    if (idMap[key]) return idMap[key]
-  }
-  // 5b. 数字后缀提取
-  ds = extractDigitSpec(itemName)
-  if (ds) {
-    key = ds.cleanName + '|' + ds.digitSpec
-    if (idMap[key]) return idMap[key]
-  }
-
-  // 5c. 名称匹配 + 规格兼容（双向子串检查）
-  // 处理标准数据规格与主数据规格存在包含关系的情况
-  // 例：标准 spec=89mm 包含于主 spec=Ø89mm 3英寸
-  if (itemSpec) {
-    var specCandidates = []
-    for (i = 0; i < masterList.length; i++) {
-      item = masterList[i]
-      if (item.name === itemName && item.spec) {
-        if (item.spec.indexOf(itemSpec) !== -1 || itemSpec.indexOf(item.spec) !== -1) {
-          if (source && item.source === source) return item.id
-          specCandidates.push(item.id)
-        }
-      }
-    }
-    if (specCandidates.length > 0) return specCandidates[0]
-  }
-
-  // 6. 仅名称匹配（忽略规格差异，source 优先）
-  var nameOnlyMatchId = ''
-  for (i = 0; i < masterList.length; i++) {
-    item = masterList[i]
-    if (item.name === itemName) {
-      if (source && item.source === source) return item.id
-      if (!nameOnlyMatchId) nameOnlyMatchId = item.id
-    }
-  }
-  if (nameOnlyMatchId) return nameOnlyMatchId
-  // 6b. 规范化名称匹配（source 优先）
-  if (normName !== itemName) {
-    nameOnlyMatchId = ''
-    for (i = 0; i < masterList.length; i++) {
-      item = masterList[i]
-      if (item.name === normName) {
-        if (source && item.source === source) return item.id
-        if (!nameOnlyMatchId) nameOnlyMatchId = item.id
-      }
-    }
-    if (nameOnlyMatchId) return nameOnlyMatchId
-  }
-
-  // 7. Bigram 模糊匹配（最后兜底，阈值 ≥2 个公共 bigram）
-  var stdBigrams = extractBigrams(normName + (itemSpec ? itemSpec : ''))
-  if (stdBigrams.length > 0) {
-    var bestMatch = { id: '', overlap: 1 } // 至少需要 2 个公共 bigram
-    for (i = 0; i < masterList.length; i++) {
-      item = masterList[i]
-      var calcBigrams = extractBigrams(item.name + (item.spec || ''))
-      var overlap = 0
-      for (var j = 0; j < stdBigrams.length; j++) {
-        if (calcBigrams.indexOf(stdBigrams[j]) !== -1) overlap++
-      }
-      if (overlap > bestMatch.overlap) {
-        bestMatch = { id: item.id, overlap: overlap }
-      }
-    }
-    if (bestMatch.id) return bestMatch.id
-  }
-
-  return ''
-}
-
-// ── 构建主查找表（idMap + masterList）──
+// 构建标准页原始项目与计算器项目的查找结构
 function buildLookupStructures() {
   if (_cachedLookup) return _cachedLookup
+
   var idMap = {}
   var masterList = []
+
   prices.categories.forEach(function (cat) {
     cat.items.forEach(function (item) {
       masterList.push({
         id: item.id,
         name: item.name,
         spec: item.spec || '',
-        source: item.source || ''
+        source: item.source || '',
+        price: item.price,
+        unit: item.unit || ''
       })
-      var key = item.name + '|' + (item.spec || '') + '|' + (item.source || '')
-      idMap[key] = item.id
+      idMap[item.name + '|' + (item.spec || '') + '|' + (item.source || '')] = item.id
     })
   })
+
   _cachedLookup = { idMap: idMap, masterList: masterList }
   return _cachedLookup
 }
 
+function selectCandidates(masterList, source, meta) {
+  var list = source
+    ? masterList.filter(function (item) { return item.source === source })
+    : masterList.slice()
+
+  if (meta && typeof meta.price === 'number' && meta.unit !== undefined) {
+    var metaList = list.filter(function (item) {
+      return item.price === meta.price && item.unit === meta.unit
+    })
+    if (metaList.length > 0) list = metaList
+  }
+
+  return list
+}
+
+// 查找标准项目对应的计算器 ID。
+// meta 可传入 { price, unit }，用于在同名多规格项目之间精确定位。
+function findCalcId(itemName, itemSpec, idMap, masterList, source, meta) {
+  itemName = itemName || ''
+  itemSpec = itemSpec || ''
+  if (!itemName && !itemSpec) return ''
+
+  var key
+  if (source) {
+    key = itemName + '|' + itemSpec + '|' + source
+    if (idMap[key]) return idMap[key]
+  }
+
+  if (!source) {
+    var sources = ['1998', '1999', '2020']
+    for (var i = 0; i < sources.length; i++) {
+      key = itemName + '|' + itemSpec + '|' + sources[i]
+      if (idMap[key]) return idMap[key]
+    }
+  }
+
+  if (source) {
+    key = source + '|' + itemName + '|' + itemSpec
+    if (SOURCE_ALIASES[key]) return SOURCE_ALIASES[key]
+  }
+
+  var candidates = selectCandidates(masterList, source, meta)
+  if (candidates.length === 0) return ''
+
+  var rawFull = normalizeText(itemName + itemSpec)
+  var rawFullLoose = withoutFillers(rawFull)
+  var exactFull = candidates.filter(function (item) {
+    var full = normalizeText(item.name + item.spec)
+    return full === rawFull || withoutFillers(full) === rawFullLoose
+  })
+  if (exactFull.length === 1) return exactFull[0].id
+
+  var rawName = normalizeText(itemName)
+  var nameMatches = candidates.filter(function (item) {
+    return normalizeText(item.name) === rawName
+  })
+  if (nameMatches.length === 1) return nameMatches[0].id
+
+  // 来源、价格、单位均一致且只剩一个候选时，可直接确认
+  if (source && meta && candidates.length === 1) {
+    return candidates[0].id
+  }
+
+  return ''
+}
+
 module.exports = {
   normalizeTerm: normalizeTerm,
-  extractParenSpec: extractParenSpec,
-  extractDigitSpec: extractDigitSpec,
-  extractBigrams: extractBigrams,
-  findCalcId: findCalcId,
-  buildLookupStructures: buildLookupStructures
+  normalizeText: normalizeText,
+  buildLookupStructures: buildLookupStructures,
+  findCalcId: findCalcId
 }

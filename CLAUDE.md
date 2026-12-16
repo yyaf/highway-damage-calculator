@@ -10,17 +10,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```
 ├── app.js / app.json / app.wxss   # 小程序入口，tabBar 三页配置
-├── data/prices.js                 # 赔偿标准数据（~160项，合并两份标准）
+├── data/prices.js                 # 赔偿标准数据（282项，三份标准，15大分类）
 ├── utils/
 │   ├── calculator.js              # 购物车计算 + 文本报告生成
-│   ├── calc-id-matcher.js         # ID 匹配工具（7策略级联，100%覆盖）
+│   ├── calc-id-matcher.js         # 标准项目与计算器项目精准关联
+│   ├── search.js                  # 关键词模糊搜索与相关度排序
 │   ├── usage-tracker.js           # 使用频次追踪（wx.Storage）
 │   └── history.js                 # 历史记录读写（wx.Storage）
-├── tests/                         # 单元测试（217用例，node:test）
+├── tests/                         # 单元测试（238用例，node:test）
 │   ├── wx-mock.js                 # 微信 API Mock
 │   ├── calculator.test.js         # 工具函数测试
-│   ├── calc-id-matcher.test.js    # ID 匹配算法测试（56用例）
-│   └── calculator-page.test.js    # 页面状态管理测试（29用例）
+│   ├── calc-id-matcher.test.js    # 标准项目映射测试
+│   ├── search.test.js             # 模糊搜索测试
+│   ├── calculator-page.test.js    # 计算页状态管理测试
+│   └── standard-items-page.test.js # 标准详情页测试
 ├── custom-tab-bar/                # 自定义 TabBar 组件
 ├── pages/
 │   ├── calculator/                # Tab1 计算：搜索展开 + 物品选择 + 清单 + 中文大写金额
@@ -37,13 +40,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 1. `data/prices.js` 导出 `categories`（合并后分类列表，供计算器用）和 `standards`（按来源分组的原始数据，供标准页浏览）
 2. 购物车状态 `{ [itemId]: quantity }` 通过 `wx.Storage('current_cart')` 持久化
-3. 使用频次 `wx.Storage('usage_count')` 在 `addItem` 时累加，搜索展开时按此排序
+3. 使用频次 `wx.Storage('usage_count')` 在 `addItem` 时累加，搜索排序时按相关度优先、频次兜底
 4. 历史记录 `wx.Storage('calc_history')` 在 `copyReport` 时保存
 5. 已选清单和中文大写金额直接在计算页展示，无独立明细页
 
 ## 关键约定
 
-- "按实计算"项目 `price: 0`，前端显示提示文字不参与金额计算
+- "按实计算"项目 `price: 0`，未填写自定义单价时不参与金额计算，填写后按自定义单价计算
 - 同名项目在不同标准中出现时分别标记为独立条目（`source: '1998'` / `source: '2020'`），不合并
 - 263号（1999年）为增补标准，单独标记 `source: '1999'`
 - 历史记录最多保留 50 条
+- 金额统一按分四舍五入，`roundMoney()` 负责消除浮点尾差

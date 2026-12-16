@@ -1,415 +1,209 @@
 var { describe, it } = require('node:test')
 var assert = require('node:assert')
 
-// 注意：calc-id-matcher 依赖 prices.js，不需要 wx mock
 var matcher = require('../utils/calc-id-matcher.js')
 var prices = require('../data/prices.js')
 
 var lookup = matcher.buildLookupStructures()
 var idMap = lookup.idMap
 var masterList = lookup.masterList
+var byId = {}
+prices.categories.forEach(function (cat) {
+  cat.items.forEach(function (item) { byId[item.id] = item })
+})
 
-describe('calc-id-matcher.js ID 匹配逻辑', function () {
+function findFromStd(stdId, name, spec, price, unit) {
+  return matcher.findCalcId(name, spec || '', idMap, masterList, stdId, {
+    price: price,
+    unit: unit
+  })
+}
+
+describe('calc-id-matcher.js 标准项目映射', function () {
 
   describe('buildLookupStructures()', function () {
-    it('返回对象包含 idMap 和 masterList', function () {
-      assert.ok(lookup.idMap)
-      assert.ok(lookup.masterList)
-      assert.ok(Array.isArray(lookup.masterList))
-      assert.strictEqual(typeof lookup.idMap, 'object')
-    })
-
-    it('idMap 所有 key 为 "name|spec" 格式', function () {
-      for (var key in idMap) {
-        if (idMap.hasOwnProperty(key)) {
-          assert.ok(key.indexOf('|') !== -1, 'key 应包含 | 分隔符: ' + key)
-        }
-      }
-    })
-
-    it('masterList 长度等于 categories 总项目数', function () {
-      var totalItems = 0
-      prices.categories.forEach(function (cat) {
-        totalItems += cat.items.length
-      })
-      assert.strictEqual(masterList.length, totalItems)
-    })
-
-    it('每个 masterList 条目包含 id, name, spec', function () {
+    it('返回 idMap 和包含完整元数据的 masterList', function () {
+      assert.ok(idMap)
+      assert.ok(Array.isArray(masterList))
+      assert.strictEqual(masterList.length, 282)
       masterList.forEach(function (item) {
-        assert.ok(item.id, 'item 缺少 id')
-        assert.ok(typeof item.name === 'string', 'item 缺少 name')
-        assert.ok(typeof item.spec === 'string', 'item 缺少 spec')
+        assert.ok(item.id)
+        assert.ok(typeof item.name === 'string')
+        assert.ok(typeof item.spec === 'string')
+        assert.ok(typeof item.source === 'string')
+        assert.ok(typeof item.price === 'number')
+        assert.ok(typeof item.unit === 'string')
       })
     })
 
-    it('已知精确 key 可查找到正确 id', function () {
-      // key 格式为 name|spec|source
-      var id = idMap['三角形反光标志牌|边长130cm 高强级|1998']
-      assert.strictEqual(id, 'tri-130-high')
-    })
-
-    it('spec 为空的项目 key 格式为 "name||source"', function () {
-      // key 格式为 name|spec|source，空 spec 时中间为 ||
-      var found = false
-      for (var key in idMap) {
-        if (idMap.hasOwnProperty(key) && key.indexOf('||') !== -1) {
-          found = true
-          break
-        }
-      }
-      assert.ok(found, '应存在 spec 为空的条目（key 包含 ||）')
+    it('idMap 使用 name|spec|source 格式', function () {
+      assert.strictEqual(idMap['三角形反光标志牌|边长130cm 高强级|1998'], 'tri-130-high')
+      assert.strictEqual(idMap['钻石级反光标志牌||1999'], 'diamond-ref-sign')
     })
   })
 
-  describe('normalizeTerm()', function () {
-    it('砼 → 混凝土', function () {
+  describe('normalizeTerm() / normalizeText()', function () {
+    it('统一砼、钢筋砼和水泥钢筋砼等术语', function () {
       assert.strictEqual(matcher.normalizeTerm('砼护栏'), '混凝土护栏')
+      assert.strictEqual(matcher.normalizeTerm('钢筋砼护栏'), '钢筋混凝土护栏')
+      assert.strictEqual(matcher.normalizeTerm('水泥钢筋砼盖板'), '钢筋混凝土盖板')
+      assert.strictEqual(matcher.normalizeTerm('水泥钢筋混凝土盖板'), '钢筋混凝土盖板')
+      assert.strictEqual(matcher.normalizeTerm('其它物品'), '其他物品')
     })
 
-    it('钢筋砼 → 钢筋混凝土', function () {
-      assert.strictEqual(matcher.normalizeTerm('钢筋砼支柱'), '钢筋混凝土支柱')
-    })
-
-    it('水泥钢筋砼 → 钢筋混凝土', function () {
-      assert.strictEqual(matcher.normalizeTerm('水泥钢筋砼基础'), '钢筋混凝土基础')
-    })
-
-    it('水泥钢筋混凝土 → 钢筋混凝土（去冗余）', function () {
-      assert.strictEqual(matcher.normalizeTerm('水泥钢筋混凝土基础'), '钢筋混凝土基础')
-    })
-
-    it('不含术语的文本原样返回', function () {
-      assert.strictEqual(matcher.normalizeTerm('标志牌'), '标志牌')
-      assert.strictEqual(matcher.normalizeTerm('波形梁护栏'), '波形梁护栏')
-    })
-
-    it('混合术语：砼 + 钢筋砼 同时出现', function () {
-      // 先替换 钢筋砼 再替换 砼（顺序已在函数中保证）
-      var result = matcher.normalizeTerm('钢筋砼砼基础')
-      assert.strictEqual(result, '钢筋混凝土混凝土基础')
-    })
-
-    it('空字符串', function () {
-      assert.strictEqual(matcher.normalizeTerm(''), '')
+    it('忽略标点、空格、大小写和直径符号，便于名称比对', function () {
+      assert.strictEqual(
+        matcher.normalizeText('高50cm 带反光套'),
+        matcher.normalizeText('高50cm带反光套')
+      )
+      assert.strictEqual(
+        matcher.normalizeText('Φ80×800mm'),
+        matcher.normalizeText('φ80*800mm')
+      )
+      assert.strictEqual(
+        matcher.normalizeText('SPD智能防雷监测终端（BC级三相）'),
+        matcher.normalizeText('spd智能防雷监测终端(BC级三相)')
+      )
     })
   })
 
-  describe('extractParenSpec()', function () {
-    it('提取中文括号内容', function () {
-      var result = matcher.extractParenSpec('标志牌（高强级）')
-      assert.strictEqual(result.cleanName, '标志牌')
-      assert.strictEqual(result.extractedSpec, '高强级')
-    })
-
-    it('提取英文括号内容', function () {
-      var result = matcher.extractParenSpec('标志牌(高强级)')
-      assert.strictEqual(result.cleanName, '标志牌')
-      assert.strictEqual(result.extractedSpec, '高强级')
-    })
-
-    it('无括号返回 null', function () {
-      assert.strictEqual(matcher.extractParenSpec('标志牌'), null)
-    })
-
-    it('空字符串返回 null', function () {
-      assert.strictEqual(matcher.extractParenSpec(''), null)
-    })
-
-    it('只有一个括号返回 null', function () {
-      assert.strictEqual(matcher.extractParenSpec('标志牌（高强级'), null)
-    })
-  })
-
-  describe('extractDigitSpec()', function () {
-    it('提取数字后缀规格', function () {
-      var result = matcher.extractDigitSpec('通信光缆48芯')
-      assert.strictEqual(result.cleanName, '通信光缆')
-      assert.strictEqual(result.digitSpec, '48芯')
-    })
-
-    it('纯数字名称不提取（如 38号）', function () {
-      // 名称太短时不提取，保证 m[1].length > 1
-      var result = matcher.extractDigitSpec('38号')
-      assert.strictEqual(result, null)
-    })
-
-    it('名称中无数字后缀返回 null', function () {
-      assert.strictEqual(matcher.extractDigitSpec('波形梁护栏'), null)
-    })
-
-    it('数字在名称中间不提取', function () {
-      // 只匹配末尾数字
-      var result = matcher.extractDigitSpec('3芯光缆')
-      assert.strictEqual(result, null)
-    })
-  })
-
-  describe('extractBigrams()', function () {
-    it('提取中文 bigrams', function () {
-      var result = matcher.extractBigrams('标志牌')
-      assert.strictEqual(result.length, 2)
-      assert.strictEqual(result[0], '标志')
-      assert.strictEqual(result[1], '志牌')
-    })
-
-    it('空字符串返回空数组', function () {
-      assert.deepStrictEqual(matcher.extractBigrams(''), [])
-    })
-
-    it('英文/数字不生成 bigram', function () {
-      var result = matcher.extractBigrams('abc123')
-      assert.deepStrictEqual(result, [])
-    })
-
-    it('中英混合只提取中文 bigram', function () {
-      var result = matcher.extractBigrams('AB波形梁CD')
-      // "波形" 和 "形梁" 两个 bigram
-      assert.strictEqual(result.length, 2)
-      assert.strictEqual(result[0], '波形')
-      assert.strictEqual(result[1], '形梁')
-    })
-
-    it('单字符返回空数组', function () {
-      assert.deepStrictEqual(matcher.extractBigrams('标'), [])
-    })
-  })
-
-  describe('findCalcId — 策略1: 精确匹配', function () {
-    it('name+spec 完全匹配返回正确 id', function () {
-      var id = matcher.findCalcId('三角形反光标志牌', '边长130cm 高强级', idMap, masterList)
-      assert.strictEqual(id, 'tri-130-high')
-    })
-
-    it('spec 为空时的精确匹配', function () {
-      // 找一个 spec 为空的项目
-      var id = matcher.findCalcId('石砌边沟、截水沟', '', idMap, masterList)
-      assert.strictEqual(id, 'stone-ditch-1998')
-    })
-
-    it('name 匹配但 spec 不匹配时精确匹配失败（走后续策略）', function () {
-      // 故意用错 spec，精确匹配应失败，但可能走策略6名称匹配
-      var id = matcher.findCalcId('三角形反光标志牌', '错误规格', idMap, masterList)
-      // 精确匹配失败，但名称匹配应该能找到
-      assert.ok(id, '至少应该靠名称匹配找到，实际: ' + (id || '空'))
-    })
-  })
-
-  describe('findCalcId — 策略2: 括号规格提取', function () {
-    it('中文括号规格提取后匹配', function () {
-      // 标准数据中名称含中文括号的情况：如 三角形反光标志牌（高强级）
-      var id = matcher.findCalcId('三角形反光标志牌（高强级）', '边长130cm', idMap, masterList)
-      assert.strictEqual(id, 'tri-130-high')
-    })
-
-    it('英文括号规格提取后匹配', function () {
-      // 计算器中此项目名称不含括号，但策略2会尝试括号规格重建
-      var id = matcher.findCalcId('三角形反光标志牌(高强级)', '边长130cm', idMap, masterList)
-      assert.strictEqual(id, 'tri-130-high')
-    })
-
-    it('提取的规格作为独立 spec 匹配', function () {
-      // 某些项目在标准数据中括号内容实际是规格，需要作为 spec 匹配
-      var id = matcher.findCalcId('热熔型涂料（普通型）', '', idMap, masterList)
-      // 应匹配到热熔型涂料普通型相关项目
-      assert.ok(id, '应能匹配到相关项目，实际: ' + (id || '空'))
-    })
-  })
-
-  describe('findCalcId — 策略3: 术语规范化', function () {
-    it('砼 → 混凝土 术语转换后匹配', function () {
-      // 标准数据使用 砼 术语
-      var id = matcher.findCalcId('砼预制件铺砌边沟、截水沟', '', idMap, masterList)
-      assert.strictEqual(id, 'precast-ditch-1998')
-    })
-
-    it('钢筋砼 → 钢筋混凝土 转换后匹配', function () {
-      var id = matcher.findCalcId('钢筋砼护栏', '', idMap, masterList)
-      // 应匹配到 钢筋混凝土护栏
-      assert.ok(id, '应能匹配到钢筋混凝土护栏相关项目，实际: ' + (id || '空'))
-    })
-
-    it('水泥钢筋砼 → 钢筋混凝土 转换后匹配', function () {
-      var id = matcher.findCalcId('水泥钢筋砼基础', '', idMap, masterList)
-      // 应能匹配到相关项目
-      assert.ok(id, '应能匹配到相关项目，实际: ' + (id || '空'))
-    })
-
-    it('反向转换：混凝土 → 砼', function () {
-      // 当标准数据用"混凝土"但计算器用"砼"时的反向匹配
-      var id = matcher.findCalcId('混凝土护栏', '', idMap, masterList)
-      // 根据数据可能匹配到 砼护栏 或 混凝土护栏
-      assert.ok(id, '应能匹配，实际: ' + (id || '空'))
-    })
-  })
-
-  describe('findCalcId — 策略4: (桥) 后缀', function () {
-    it('桥护栏名称自动添加(桥)后缀匹配', function () {
-      // 1998 标准中的桥护栏项目名不含"(桥)"，但计算器中加了此后缀
-      var id = matcher.findCalcId('钢筋混凝土护栏', '', idMap, masterList)
-      // 至少有匹配或者通过名称+桥后缀匹配
-      assert.ok(id, '应有匹配结果，实际: ' + (id || '空'))
-    })
-  })
-
-  describe('findCalcId — 策略5: 空格/数字分隔规格提取', function () {
-    it('空格分隔的规格作为独立 spec 匹配', function () {
-      // 如 通信光缆 48芯
-      var id = matcher.findCalcId('通信光缆 48芯', '', idMap, masterList)
-      assert.ok(id, '应能匹配到通信光缆项目，实际: ' + (id || '空'))
-    })
-
-    it('数字后缀规格提取匹配', function () {
-      var id = matcher.findCalcId('通信光缆48芯', '', idMap, masterList)
-      // 48芯 作为数字后缀被提取
-      assert.ok(id, '应能匹配，实际: ' + (id || '空'))
-    })
-  })
-
-  describe('findCalcId — 策略5c: 名称匹配+规格兼容子串 (Bug 2 修复)', function () {
-    it('2020 标准 钢管反光示警桩 spec=89mm → warn-post-89-2020', function () {
-      var id = matcher.findCalcId('钢管反光示警桩', '89mm', idMap, masterList, '2020')
-      assert.strictEqual(id, 'warn-post-89-2020',
-        '89mm 应匹配 warn-post-89-2020（89mm 是 Ø89mm 3英寸 的子串），实际: ' + id)
-    })
-
-    it('2020 标准 钢管反光示警桩 spec=114mm → warn-post-114-2020', function () {
-      var id = matcher.findCalcId('钢管反光示警桩', '114mm', idMap, masterList, '2020')
-      assert.strictEqual(id, 'warn-post-114-2020',
-        '114mm 应匹配 warn-post-114-2020（114mm 是 Ø114mm 4英寸 的子串），实际: ' + id)
-    })
-
-    it('1998 标准 钢管反光示警桩 spec=Ø89mm 3英寸 → warn-post-89-1998', function () {
-      var id = matcher.findCalcId('钢管反光示警桩', 'Ø89mm 3英寸', idMap, masterList, '1998')
-      assert.strictEqual(id, 'warn-post-89-1998')
-    })
-
-    it('1998 标准 钢管反光示警桩 spec=Ø114mm 4英寸 → warn-post-114-1998', function () {
-      var id = matcher.findCalcId('钢管反光示警桩', 'Ø114mm 4英寸', idMap, masterList, '1998')
-      assert.strictEqual(id, 'warn-post-114-1998')
-    })
-
-    it('锥形交通路标 spec 高75cm反光套 匹配', function () {
-      var id = matcher.findCalcId('锥形交通路标', '高75cm反光套', idMap, masterList)
-      // 该 spec 可能包含在主数据 spec 中
-      assert.ok(id, '应能匹配，实际: ' + (id || '空'))
-    })
-
-    it('规格不兼容时不返回错误 id', function () {
-      // 故意用不存在的规格，名称匹配应回退到策略6
-      var id = matcher.findCalcId('钢管反光示警桩', '999mm', idMap, masterList)
-      // 名称匹配仍能找到第一个钢管反光示警桩，但不应返回空
-      assert.ok(id, '名称匹配应能兜底，实际: ' + (id || '空'))
-    })
-  })
-
-  describe('findCalcId — 策略6: 仅名称匹配', function () {
-    it('仅有名称匹配的兜底匹配', function () {
-      // 用匹配的 name 但完全不存在的 spec
-      var id = matcher.findCalcId('单面波形钢板', '不存在的规格', idMap, masterList)
-      assert.ok(id, '应通过名称匹配找到，实际: ' + (id || '空'))
-    })
-
-    it('规范化名称的兜底匹配', function () {
-      var id = matcher.findCalcId('砼护栏', '任意规格', idMap, masterList)
-      // 规范化后名称变为 混凝土护栏 并通过名称匹配
-      assert.ok(id, '应通过规范化名称匹配找到，实际: ' + (id || '空'))
-    })
-
-    it('多个同名项目时返回第一个', function () {
-      // 普通乔木 有多个规格，名称匹配返回第一个
-      var id = matcher.findCalcId('普通乔木', '任意规格', idMap, masterList)
-      assert.ok(id, '应能找到普通乔木，实际: ' + (id || '空'))
-    })
-  })
-
-  describe('findCalcId — 策略7: Bigram 模糊匹配', function () {
-    it('bigram 重叠 >=2 的模糊匹配', function () {
-      // 找一个名称相似但不完全相同的案例
-      var id = matcher.findCalcId('污染公路油类品化学物品水泥路面', '', idMap, masterList)
-      // 应通过 bigram 模糊匹配到相应污染项目
-      assert.ok(id, '应能通过 bigram 模糊匹配找到，实际: ' + (id || '空'))
-    })
-
-    it('重叠不足 2 时不匹配', function () {
-      // 完全无关的名称不应匹配
-      var id = matcher.findCalcId('xyz', '', idMap, masterList)
-      // xyz 跟任何中文项目都没有 bigram 重叠
-      // 注：如果恰好有两个中文 bigram 重叠可能不对，所以用英文确保不匹配
-    })
-  })
-
-  describe('findCalcId — 无匹配场景', function () {
-    it('完全不存在的名称返回空字符串', function () {
-      var id = matcher.findCalcId('完全不存在的项目名称', '', idMap, masterList)
-      assert.strictEqual(id, '')
-    })
-
-    it('空 name 和空 spec 返回空字符串', function () {
-      var id = matcher.findCalcId('', '', idMap, masterList)
-      assert.strictEqual(id, '')
-    })
-
-    it('空 name 有 spec 返回空字符串', function () {
-      var id = matcher.findCalcId('', '89mm', idMap, masterList)
-      assert.strictEqual(id, '')
-    })
-  })
-
-  describe('跨标准匹配覆盖率统计', function () {
-    it('统计所有标准的匹配率', function () {
-      prices.standards.forEach(function (std) {
-        var total = 0
-        var matched = 0
-        var unmatched = []
-
-        std.categories.forEach(function (cat) {
-          cat.items.forEach(function (item) {
-            total++
-            var calcId = matcher.findCalcId(item.name, item.spec || '', idMap, masterList)
-            if (calcId) {
-              matched++
-            } else {
-              unmatched.push(item.name + (item.spec ? ' |' + item.spec : ''))
-            }
-          })
-        })
-
-        var rate = total > 0 ? (matched / total * 100).toFixed(1) : '0.0'
-        console.log(std.docCode + ' (' + std.id + '): ' + matched + '/' + total + ' = ' + rate + '%')
-
-        if (unmatched.length > 0) {
-          console.log('  未匹配项目 (' + unmatched.length + '):')
-          unmatched.forEach(function (name) {
-            console.log('    - ' + name)
-          })
-        }
-
-        // 每个标准匹配率应 > 90%
-        var matchRate = matched / total
-        assert.ok(matchRate > 0.90,
-          std.id + ' 标准匹配率应 >90%，实际: ' + (matchRate * 100).toFixed(1) + '%')
-      })
-    })
-
-    it('整体匹配率 >95%', function () {
+  describe('全量映射：三份标准 282 项必须一一对应', function () {
+    it('每条标准项目都精确映射到同来源、同价格、同单位的唯一计算器项目', function () {
+      var mappedIds = {}
       var total = 0
-      var matched = 0
 
       prices.standards.forEach(function (std) {
         std.categories.forEach(function (cat) {
           cat.items.forEach(function (item) {
             total++
-            var calcId = matcher.findCalcId(item.name, item.spec || '', idMap, masterList)
-            if (calcId) matched++
+            var calcId = findFromStd(std.id, item.name, item.spec, item.price, item.unit)
+            var target = byId[calcId]
+            assert.ok(calcId && target,
+              std.id + ' 未匹配: ' + item.name + ' | ' + (item.spec || '') + ' | ' + item.price + ' | ' + item.unit)
+            assert.strictEqual(target.source, std.id,
+              item.name + ' 来源错误: ' + target.source)
+            assert.strictEqual(target.price, item.price,
+              item.name + ' 价格错误: ' + target.price + ' != ' + item.price)
+            assert.strictEqual(target.unit || '', item.unit || '',
+              item.name + ' 单位错误: ' + target.unit + ' != ' + item.unit)
+            assert.ok(!mappedIds[calcId],
+              '多个标准项目映射到同一计算器项目: ' + calcId)
+            mappedIds[calcId] = true
           })
         })
       })
 
-      var overallRate = matched / total
-      console.log('整体匹配率: ' + matched + '/' + total + ' = ' + (overallRate * 100).toFixed(1) + '%')
-      assert.ok(overallRate > 0.95,
-        '整体匹配率应 >95%，实际: ' + (overallRate * 100).toFixed(1) + '%')
+      assert.strictEqual(total, 282)
+      assert.strictEqual(Object.keys(mappedIds).length, 282)
+      prices.categories.forEach(function (cat) {
+        cat.items.forEach(function (item) {
+          assert.ok(mappedIds[item.id], '计算器项目未被标准页映射: ' + item.id)
+        })
+      })
+    })
+  })
+
+  describe('回归用例：此前错误映射的同名多规格项目', function () {
+    it('ETC 门架钢结构 2+1 至 6+1 各自映射正确', function () {
+      var cases = [
+        ['ETC门架钢结构(2+1)', 160000, 'etc-gantry-2'],
+        ['ETC门架钢结构(3+1)', 190000, 'etc-gantry-3'],
+        ['ETC门架钢结构(4+1)', 220000, 'etc-gantry-4'],
+        ['ETC门架钢结构(5+1)', 273549, 'etc-gantry-5'],
+        ['ETC门架钢结构(6+1)', 296345, 'etc-gantry-6']
+      ]
+      cases.forEach(function (c) {
+        assert.strictEqual(findFromStd('2020', c[0], '', c[1], '套'), c[2])
+      })
+    })
+
+    it('通信光缆不同芯数映射正确', function () {
+      assert.strictEqual(findFromStd('2020', '通信光缆48芯', '', 25, '米'), 'fiber-48')
+      assert.strictEqual(findFromStd('2020', '通信光缆38芯', '', 19, '米'), 'fiber-38')
+      assert.strictEqual(findFromStd('2020', '通信光缆28芯', '', 17, '米'), 'fiber-28')
+      assert.strictEqual(findFromStd('2020', '通信光缆4芯', '', 12, '米'), 'fiber-4')
+    })
+
+    it('单面波形梁钢护栏不同型号和部位映射正确', function () {
+      assert.strictEqual(findFromStd('2020', '单面波形梁钢护栏Gr-A-4E(立柱)', '', 480, '根'), 'gr-a-post')
+      assert.strictEqual(findFromStd('2020', '单面波形梁钢护栏Gr-A-4E(波形板三波板)', '', 300, '米'), 'gr-a-beam')
+      assert.strictEqual(findFromStd('2020', '单面波形梁钢护栏Gr-SB-2E(立柱)', '', 640, '根'), 'gr-sb-post')
+      assert.strictEqual(findFromStd('2020', '单面波形梁钢护栏Gr-SB-2E(波形板三波板)', '', 440, '米'), 'gr-sb-beam')
+      assert.strictEqual(findFromStd('2020', '单面波形梁钢护栏Gr-SA-3E(立柱)', '', 950, '根'), 'gr-sa-post')
+      assert.strictEqual(findFromStd('2020', '单面波形梁钢护栏Gr-SA-3E(波形板三波板)', '', 380, '米'), 'gr-sa-beam')
+    })
+
+    it('可导向防撞垫 TS/TA/TB 级映射正确', function () {
+      assert.strictEqual(findFromStd('2020', '可导向防撞垫 TS级', '', 30000, '处'), 'crash-cushion-ts')
+      assert.strictEqual(findFromStd('2020', '可导向防撞垫 TA级', '', 20000, '处'), 'crash-cushion-ta')
+      assert.strictEqual(findFromStd('2020', '可导向防撞垫 TB级', '', 17000, '处'), 'crash-cushion-tb')
+    })
+
+    it('锥形交通路标不同高度映射正确', function () {
+      assert.strictEqual(findFromStd('2020', '锥形交通路标', '高75cm 带反光套', 90, '个'), 'cone-75-ref-2020')
+      assert.strictEqual(findFromStd('2020', '锥形交通路标', '高50cm 带反光套', 80, '个'), 'cone-50-ref-2020')
+      assert.strictEqual(findFromStd('2020', '锥形交通路标', '高90cm 带反光套', 100, '个'), 'cone-90-ref')
+    })
+
+    it('桥梁护栏 2020 项目不会误映射到 1998 项目', function () {
+      assert.strictEqual(findFromStd('2020', '普通金属制梁柱式护栏', '', 891, '米'), 'brg-metal-beam-2020')
+      assert.strictEqual(findFromStd('2020', '钢筋混凝土墙式护栏(桥)', '', 1604, '米'), 'brg-rc-wall-2020')
+      assert.strictEqual(findFromStd('2020', '砖石护栏(桥)', '', 459, '米'), 'brg-brick-stone-2020')
+    })
+
+    it('1998 污染公路不同表述映射正确', function () {
+      assert.strictEqual(findFromStd('1998', '污染公路（沙、石、泥土、垃圾）', '', 5, '平方米'), 'pollute-mud-1998')
+      assert.strictEqual(findFromStd('1998', '污染公路（油类品、化学物品-水泥路面）', '', 60, '平方米'), 'pollute-oil-cc-1998')
+      assert.strictEqual(findFromStd('1998', '污染公路（油类品、化学物品-沥青路面）', '', 120, '平方米'), 'pollute-oil-ac-1998')
+      assert.strictEqual(findFromStd('1998', '污染公路（其它物品）', '', 5, '平方米'), 'pollute-other-1998')
+    })
+
+    it('2020 钢管反光示警桩按规格映射正确', function () {
+      assert.strictEqual(findFromStd('2020', '钢管反光示警桩', '89mm', 350, '根'), 'warn-post-89-2020')
+      assert.strictEqual(findFromStd('2020', '钢管反光示警桩', '114mm', 600, '根'), 'warn-post-114-2020')
+    })
+
+    it('2020 称重相关项目规格映射正确', function () {
+      assert.strictEqual(findFromStd('2020', '一体化摄像机', '', 31000, '套'), 'integrated-camera')
+      assert.strictEqual(findFromStd('2020', '称重控制器', '带称重板', 50000, '套'), 'weight-ctrl-v2')
+    })
+
+    it('1999 全部 8 项映射正确', function () {
+      var cases = [
+        ['钻石级反光标志牌', '', 2600, '平方米', 'diamond-ref-sign'],
+        ['锥形交通路标', '高100cm 反光膜 A款', 250, '个', 'cone-100-ref-a'],
+        ['锥形交通路标', '高100cm 反光膜 B款', 200, '个', 'cone-100-ref-b'],
+        ['改性沥青砼路面', '', 380, '平方米', 'mod-ac-pavement-99'],
+        ['钢桥面行车道改性沥青砼铺装', '', 2180, '平方米', 'steel-deck-ac'],
+        ['油类品、化学物品污染改性沥青砼路面', '', 350, '平方米', 'pollute-mod-ac-99'],
+        ['水泥混凝土路面', '高速公路专用', 440, '平方米', 'cc-pavement-highway'],
+        ['油类品、化学物品污染水泥砼路面', '高速公路专用', 80, '平方米', 'pollute-cc-highway']
+      ]
+      cases.forEach(function (c) {
+        assert.strictEqual(findFromStd('1999', c[0], c[1], c[2], c[3]), c[4])
+      })
+    })
+  })
+
+  describe('边界情况', function () {
+    it('精确 key 匹配无需 meta 也能工作', function () {
+      assert.strictEqual(matcher.findCalcId('通信光缆', '38芯', idMap, masterList, '2020'), 'fiber-38')
+      assert.strictEqual(matcher.findCalcId('钻石级反光标志牌', '', idMap, masterList, '1999'), 'diamond-ref-sign')
+    })
+
+    it('无法区分同名多规格且无 meta 时不返回错误项目', function () {
+      assert.strictEqual(matcher.findCalcId('通信光缆', '', idMap, masterList, '2020'), '')
+    })
+
+    it('未知规格不会强行回退到同名首项', function () {
+      assert.strictEqual(
+        matcher.findCalcId('钢管反光示警桩', '999mm', idMap, masterList, '2020', { price: 999, unit: '根' }),
+        ''
+      )
+    })
+
+    it('空名称和空规格返回空字符串', function () {
+      assert.strictEqual(matcher.findCalcId('', '', idMap, masterList), '')
     })
   })
 })

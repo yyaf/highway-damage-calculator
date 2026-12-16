@@ -189,6 +189,11 @@ describe('calculator.js 计算逻辑', function () {
       var sub = calc.getSubtotal('tri-130-high', 1, priceMap, null)
       assert.strictEqual(sub, 2120)
     })
+
+    it('自定义小数单价按分四舍五入', function () {
+      var sub = calc.getSubtotal('tri-130-high', 3, priceMap, { 'tri-130-high': 0.1 })
+      assert.strictEqual(sub, 0.3)
+    })
   })
 
   // ── getTotal ──
@@ -221,6 +226,12 @@ describe('calculator.js 计算逻辑', function () {
     it('不存在的 itemId 对 total 贡献为 0', function () {
       var cart = { 'nonexistent': 10 }
       assert.strictEqual(calc.getTotal(cart, priceMap), 0)
+    })
+
+    it('自定义小数单价合计不出现浮点尾差', function () {
+      var cart = { 'tri-130-high': 3 }
+      var cp = { 'tri-130-high': 0.1 }
+      assert.strictEqual(calc.getTotal(cart, priceMap, cp), 0.3)
     })
   })
 
@@ -272,6 +283,14 @@ describe('calculator.js 计算逻辑', function () {
       assert.strictEqual(d[0].effectivePrice, 3000) // 有效价格使用自定义
       assert.strictEqual(d[0].subtotal, 6000)    // 3000 * 2
     })
+
+    it('自定义小数单价的小计按分四舍五入', function () {
+      var cart = { 'tri-130-high': 3 }
+      var cp = { 'tri-130-high': 0.1 }
+      var d = calc.getDetail(cart, priceMap, cp)
+      assert.strictEqual(d[0].effectivePrice, 0.1)
+      assert.strictEqual(d[0].subtotal, 0.3)
+    })
   })
 
   // ── getSelectedCount ──
@@ -287,6 +306,40 @@ describe('calculator.js 计算逻辑', function () {
 
     it('全部 qty=0 返回 0', function () {
       assert.strictEqual(calc.getSelectedCount({ 'a': 0, 'b': 0 }), 0)
+    })
+
+    it('传入 priceMap 时忽略不存在的项目', function () {
+      var cart = { 'tri-130-high': 1, 'ghost-item': 2, 'tri-130-eng': 0 }
+      assert.strictEqual(calc.getSelectedCount(cart, priceMap), 1)
+    })
+  })
+
+  // ── roundMoney / sanitizeCart ──
+  describe('roundMoney(num)', function () {
+    it('按分四舍五入并处理浮点尾差', function () {
+      assert.strictEqual(calc.roundMoney(1.005), 1.01)
+      assert.strictEqual(calc.roundMoney(0.1 * 3), 0.3)
+      assert.strictEqual(calc.roundMoney(1.994), 1.99)
+    })
+
+    it('非法值返回 0', function () {
+      assert.strictEqual(calc.roundMoney('abc'), 0)
+      assert.strictEqual(calc.roundMoney(Infinity), 0)
+      assert.strictEqual(calc.roundMoney(null), 0)
+    })
+  })
+
+  describe('sanitizeCart(cart, priceMap)', function () {
+    it('过滤失效 ID、0 数量和非法数量，并返回新对象', function () {
+      var input = { 'tri-130-high': '2', 'tri-130-eng': 0, 'ghost-item': 5, 'tri-110-high': -1 }
+      var clean = calc.sanitizeCart(input, priceMap)
+      assert.deepStrictEqual(clean, { 'tri-130-high': 2 })
+      assert.strictEqual(input['ghost-item'], 5, '不应修改原 cart')
+    })
+
+    it('空输入返回空对象', function () {
+      assert.deepStrictEqual(calc.sanitizeCart(null, priceMap), {})
+      assert.deepStrictEqual(calc.sanitizeCart({}, null), {})
     })
   })
 
@@ -398,6 +451,9 @@ describe('calculator.js 计算逻辑', function () {
       // 0.1+0.2 = 0.30000000000000004 在 JS 中
       assert.strictEqual(calc.formatMoney(0.1 + 0.2), '0.3')
     })
+    it('按分四舍五入: 1.005 → 1.01', function () {
+      assert.strictEqual(calc.formatMoney(1.005), '1.01')
+    })
   })
 
   // ── numberToChinese ──
@@ -463,6 +519,27 @@ describe('calculator.js 计算逻辑', function () {
       // 壹仟万壹仟元整 (中间连续的零不重复零)
       assert.ok(result.indexOf('万') !== -1)
       assert.ok(result.indexOf('壹仟') !== -1)
+    })
+    it('三位小数进位不会出现 undefined: 1.999 → 贰元整', function () {
+      assert.strictEqual(calc.numberToChinese(1.999), '贰元整')
+    })
+    it('浮点误差四舍五入: 1.005 → 壹元零壹分', function () {
+      assert.strictEqual(calc.numberToChinese(1.005), '壹元零壹分')
+    })
+    it('整数后只有分时补零: 1.05 → 壹元零伍分', function () {
+      assert.strictEqual(calc.numberToChinese(1.05), '壹元零伍分')
+    })
+    it('浮点乘法误差: 0.1 * 3 → 零元叁角整', function () {
+      assert.strictEqual(calc.numberToChinese(0.1 * 3), '零元叁角整')
+    })
+    it('万亿级金额不再出现 undefined', function () {
+      assert.strictEqual(calc.numberToChinese(1000000000000), '壹万亿元整')
+    })
+    it('负数支持中文大写', function () {
+      assert.strictEqual(calc.numberToChinese(-1.5), '负壹元伍角整')
+    })
+    it('Infinity 返回空字符串', function () {
+      assert.strictEqual(calc.numberToChinese(Infinity), '')
     })
   })
 })

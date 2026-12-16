@@ -153,7 +153,83 @@ describe('prices.js 数据完整性', function () {
         total += cat.items.length
       })
       console.log('总项目数: ' + total)
-      assert.ok(total > 150, '总项目数应 > 150')
+      assert.strictEqual(total, 282, '合并后的总项目数应为 282')
+    })
+
+    it('categories 与三份 standards 数量一致', function () {
+      var categoryCounts = { '1998': 0, '1999': 0, '2020': 0 }
+      prices.categories.forEach(function (cat) {
+        cat.items.forEach(function (item) {
+          categoryCounts[item.source]++
+        })
+      })
+
+      var standardCounts = { '1998': 0, '1999': 0, '2020': 0 }
+      prices.standards.forEach(function (std) {
+        std.categories.forEach(function (cat) {
+          cat.items.forEach(function () { standardCounts[std.id]++ })
+        })
+      })
+
+      assert.deepStrictEqual(categoryCounts, { '1998': 98, '1999': 8, '2020': 176 })
+      assert.deepStrictEqual(standardCounts, categoryCounts)
+    })
+  })
+
+  describe('源文件校对回归', function () {
+    function findCategoryItem(id) {
+      var found = null
+      prices.categories.forEach(function (cat) {
+        cat.items.forEach(function (item) {
+          if (item.id === id) found = item
+        })
+      })
+      return found
+    }
+
+    function findStandardItem(stdId, name) {
+      var std = prices.standards.filter(function (s) { return s.id === stdId })[0]
+      for (var i = 0; i < std.categories.length; i++) {
+        for (var j = 0; j < std.categories[i].items.length; j++) {
+          var item = std.categories[i].items[j]
+          if (item.name === name) return item
+        }
+      }
+      return null
+    }
+
+    it('2020 其他物质污染路面只保留一条，不重复生成污染公路条目', function () {
+      assert.strictEqual(findCategoryItem('pollute-mud-2020'), null)
+      assert.strictEqual(findCategoryItem('pollute-mud-1998').price, 5)
+      assert.strictEqual(findCategoryItem('pollute-other-1998').price, 5)
+      assert.strictEqual(findCategoryItem('pollute-other-2020').price, 72)
+      assert.strictEqual(findStandardItem('2020', '其他物质污染路面').price, 72)
+    })
+
+    it('2020 声屏障基础单位为立方米', function () {
+      assert.strictEqual(findCategoryItem('noise-foundation').unit, '立方米')
+      assert.strictEqual(findStandardItem('2020', '声屏障基础').unit, '立方米')
+    })
+
+    it('2020 带称重板规格属于称重控制器，不属于一体化摄像机', function () {
+      assert.strictEqual(findCategoryItem('integrated-camera').spec, '')
+      assert.strictEqual(findCategoryItem('weight-ctrl-v2').spec, '带称重板')
+
+      var camera = findStandardItem('2020', '一体化摄像机')
+      var weightCtrl = findStandardItem('2020', '称重控制器')
+      assert.strictEqual(camera.spec, '')
+      assert.strictEqual(weightCtrl.spec, '带称重板')
+    })
+
+    it('2020 反光柔性柱规格保留直径符号', function () {
+      assert.strictEqual(findCategoryItem('flex-post').spec, 'Φ80×800mm')
+      assert.strictEqual(findStandardItem('2020', '反光柔性柱').spec, 'Φ80×800mm')
+    })
+
+    it('1998 桥梁涵洞设施名称与源文件一致', function () {
+      var expected = '桥梁、涵洞、隧道、渡口、码头及其设施'
+      assert.strictEqual(findCategoryItem('other-facility').name, expected)
+      assert.strictEqual(findStandardItem('1998', expected).price, 0)
     })
   })
 })

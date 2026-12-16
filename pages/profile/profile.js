@@ -3,7 +3,7 @@ var history = require('../../utils/history.js')
 Page({
   data: {
     historyList: [],
-    version: 'v1.0.5',
+    version: 'v1.0.6',
     author: '岳亚峰'
   },
 

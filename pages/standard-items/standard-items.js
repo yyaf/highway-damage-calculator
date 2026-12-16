@@ -5,7 +5,24 @@ var idMatcher = require('../../utils/calc-id-matcher.js')
 
 var CART_KEY = 'current_cart'
 
-Page({
+function readCart() {
+  try {
+    return wx.getStorageSync(CART_KEY) || {}
+  } catch (e) {
+    return {}
+  }
+}
+
+function writeCart(cart) {
+  try {
+    wx.setStorageSync(CART_KEY, cart)
+    return true
+  } catch (e) {
+    return false
+  }
+}
+
+var _pageDef = {
   data: {
     standardName: '',
     docCode: '',
@@ -41,7 +58,7 @@ Page({
     this._masterList = lookup.masterList
 
     // 加载购物车并关联计算器 ID
-    var cart = wx.getStorageSync(CART_KEY) || {}
+    var cart = readCart()
     var categories = this._attachCalcInfo(std.categories, cart)
 
     this.setData({
@@ -55,7 +72,7 @@ Page({
   onShow: function () {
     // 从计算器 tab 切回时仅刷新 _inCart 状态，避免重跑全量 findCalcId
     if (!this._idMap) return
-    var cart = wx.getStorageSync(CART_KEY) || {}
+    var cart = readCart()
     this._refreshCartStatus(this.data.categories, cart)
   },
 
@@ -66,13 +83,17 @@ Page({
     var self = this
 
     return categories.map(function (cat) {
-      var items = cat.items.map(function (item) {
-        // 复用已有 _calcId（onShow 回退场景），避免重复 7 策略匹配
+      var items = cat.items.map(function (item, index) {
+        // 复用已有 _calcId（onShow 回退场景），避免重复匹配
         var calcId = item._calcId
         if (!calcId) {
-          calcId = idMatcher.findCalcId(item.name, item.spec || '', idMap, masterList, self._sourceId)
+          calcId = idMatcher.findCalcId(item.name, item.spec || '', idMap, masterList, self._sourceId, {
+            price: item.price,
+            unit: item.unit
+          })
         }
         return {
+          _key: cat.id + '_' + index,
           name: item.name,
           spec: item.spec,
           unit: item.unit,
@@ -122,12 +143,15 @@ Page({
     var calcId = e.currentTarget.dataset.calcId
     if (!calcId) return
 
-    var cart = wx.getStorageSync(CART_KEY) || {}
+    var cart = Object.assign({}, readCart())
 
     if (cart[calcId] && cart[calcId] > 0) {
       // 已在购物车中 → 移除
       delete cart[calcId]
-      wx.setStorageSync(CART_KEY, cart)
+      if (!writeCart(cart)) {
+        wx.showToast({ title: '保存失败', icon: 'none' })
+        return
+      }
 
       var categories = this._attachCalcInfo(this.data.categories, cart)
       this.setData({ categories: categories })
@@ -136,7 +160,10 @@ Page({
     } else {
       // 不在购物车中 → 添加
       cart = calculator.addItem(cart, calcId)
-      wx.setStorageSync(CART_KEY, cart)
+      if (!writeCart(cart)) {
+        wx.showToast({ title: '保存失败', icon: 'none' })
+        return
+      }
 
       usageTracker.recordUsage(calcId)
 
@@ -146,4 +173,7 @@ Page({
       wx.showToast({ title: '已添加到计算器', icon: 'success', duration: 1500 })
     }
   }
-})
+}
+
+Page(_pageDef)
+module.exports = { pageDef: _pageDef }
