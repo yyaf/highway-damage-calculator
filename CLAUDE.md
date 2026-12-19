@@ -17,7 +17,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 │   ├── search.js                  # 关键词模糊搜索、文本规范化与相关度排序
 │   ├── usage-tracker.js           # 使用频次追踪（wx.Storage）
 │   └── history.js                 # 版本化历史记录读写与快照（wx.Storage）
-├── tests/                         # 单元测试（321用例，node:test）
+├── tests/                         # 单元测试（324用例，node:test）
 │   ├── wx-mock.js                 # 微信 API Mock
 │   ├── calculator.test.js         # 工具函数测试
 │   ├── calc-id-matcher.test.js    # 标准项目映射测试

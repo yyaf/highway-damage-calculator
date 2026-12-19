@@ -15,7 +15,7 @@ function countCart(cart) {
 var _pageDef = {
   data: {
     historyList: [],
-    version: 'v1.0.8',
+    version: 'v1.0.9',
     author: '岳亚峰',
     showFeatures: false,
     detailVisible: false,

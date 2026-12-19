@@ -54,7 +54,7 @@
         <view class="feature-item">9. 删除或清空清单后支持撤销，降低误操作风险</view>
         <view class="feature-item">10. 标准详情页支持搜索项目，并可从详情页直接加入计算器</view>
         <view class="feature-item">11. 三份标准间项目自动关联，标准页添加项目精准对应计算器项目</view>
-        <view class="feature-item">12. 核心逻辑配备 321 个单元测试，保障计算准确性</view>
+        <view class="feature-item">12. 核心逻辑配备 324 个单元测试，保障计算准确性</view>
       </view>
       <view class="desc-divider"></view>
       <view class="desc-label">数据说明</view>
@@ -82,7 +82,7 @@
 <view class="history-detail-mask" wx:if="{{detailVisible}}" bindtap="onCloseHistoryDetail" catchtouchmove="preventMove"></view>
 <view class="history-detail-panel" wx:if="{{detailVisible}}">
   <view class="detail-header">
-    <view>
+    <view class="detail-header-info">
       <view class="detail-title">历史清单</view>
       <view class="detail-time">{{detailTime}}</view>
     </view>
