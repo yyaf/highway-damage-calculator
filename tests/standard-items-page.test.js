@@ -138,6 +138,46 @@ describe('standard-items 页面', function () {
     assert.strictEqual(pageCtx.data.undoVisible, false)
   })
 
+  it('从标准页移除项目时清理自定义单价，撤销后恢复', function () {
+    wxm.setStorageSyncValue('current_cart', { 'gr-sb-post': 1 })
+    wxm.setStorageSyncValue('custom_prices', { 'gr-sb-post': 123, 'other-item': 456 })
+    pageCtx.onShow()
+
+    pageCtx.onAddItem({ currentTarget: { dataset: { calcId: 'gr-sb-post' } } })
+    assert.strictEqual(wxm.getStorageSync('current_cart')['gr-sb-post'], undefined)
+    assert.strictEqual(wxm.getStorageSync('custom_prices')['gr-sb-post'], undefined)
+    assert.strictEqual(wxm.getStorageSync('custom_prices')['other-item'], 456)
+
+    pageCtx.onUndoRemove()
+    assert.strictEqual(wxm.getStorageSync('current_cart')['gr-sb-post'], 1)
+    assert.strictEqual(wxm.getStorageSync('custom_prices')['gr-sb-post'], 123)
+  })
+
+  it('撤销写入失败时保留撤销入口，恢复后可重试', function () {
+    pageCtx.onAddItem({ currentTarget: { dataset: { calcId: 'gr-sb-post' } } })
+    pageCtx.onAddItem({ currentTarget: { dataset: { calcId: 'gr-sb-post' } } })
+    assert.strictEqual(pageCtx.data.undoVisible, true)
+
+    wxm.setStorageError(true)
+    pageCtx.onUndoRemove()
+    wxm.setStorageError(false)
+    assert.strictEqual(pageCtx.data.undoVisible, true)
+    assert.ok(pageCtx._undoSnapshot)
+    assert.strictEqual(wxm.getStorageSync('current_cart')['gr-sb-post'], undefined)
+
+    pageCtx.onUndoRemove()
+    assert.strictEqual(wxm.getStorageSync('current_cart')['gr-sb-post'], 1)
+    assert.strictEqual(pageCtx.data.undoVisible, false)
+  })
+
+  it('读取购物车时忽略非法数量字符串', function () {
+    wxm.setStorageSyncValue('current_cart', { 'fiber-38': '2abc', 'fiber-48': '2', 'ghost-item': 1 })
+    pageCtx.onShow()
+    assert.strictEqual(findItem(pageCtx, '通信光缆38芯', '')._inCart, false)
+    assert.strictEqual(findItem(pageCtx, '通信光缆48芯', '')._inCart, true)
+    assert.strictEqual(pageCtx.data.cartCount, 1)
+  })
+
   it('storage 失败时不抛异常且不更新选中状态', function () {
     wxm.setStorageError(true)
     assert.doesNotThrow(function () {

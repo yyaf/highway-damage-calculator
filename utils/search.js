@@ -4,8 +4,49 @@ var SOURCE_TEXT = {
   '2020': '352号 2020'
 }
 
+var COMPACT_RE = /[（）()\[\]{}<>《》,，、。.;；:：\-—_/\\|*×✕+~!！?？'"“”‘’\s]/g
+
+// 展示顺序：1998 → 1999 → 2020（仅作为展示排序，不代表法定适用优先级）
+function getPriority(item) {
+  if (!item) return 4
+  if (typeof item.priority === 'number') return item.priority
+  if (item.source === '1998') return 0
+  if (item.source === '1999') return 1
+  if (item.source === '2020') return 2
+  return 3
+}
+
+function toHalfWidth(text) {
+  var result = ''
+  for (var i = 0; i < text.length; i++) {
+    var code = text.charCodeAt(i)
+    if (code === 0x3000) {
+      result += ' '
+    } else if (code >= 0xFF01 && code <= 0xFF5E) {
+      result += String.fromCharCode(code - 0xFEE0)
+    } else {
+      result += text.charAt(i)
+    }
+  }
+  return result
+}
+
 function normalize(text) {
-  return String(text == null ? '' : text).toLowerCase().trim()
+  return toHalfWidth(String(text == null ? '' : text))
+    .toLowerCase()
+    .replace(/水泥钢筋砼/g, '钢筋混凝土')
+    .replace(/钢筋砼/g, '钢筋混凝土')
+    .replace(/砼/g, '混凝土')
+    .replace(/[ΦφØø]/g, 'φ')
+    .replace(/[×✕*]/g, 'x')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function compact(text, stripFillers) {
+  var value = normalize(text).replace(COMPACT_RE, '')
+  if (stripFillers) value = value.replace(/[带含](?=.)/g, '')
+  return value
 }
 
 function tokenize(keyword) {
@@ -14,17 +55,15 @@ function tokenize(keyword) {
   return normalized.split(/\s+/).filter(function (token) { return token.length > 0 })
 }
 
-// 计算关键词在字段中的匹配分数：连续子串优先，不连续子序列作为模糊匹配
-function matchToken(text, token) {
-  if (!text || !token) return -1
-
-  var index = text.indexOf(token)
+function scoreMatch(haystack, needle) {
+  if (!haystack || !needle) return -1
+  var index = haystack.indexOf(needle)
   if (index !== -1) {
     var score = 1000
     if (index === 0) score += 150
     score += Math.max(0, 120 - index * 4)
-    score += Math.round((token.length / text.length) * 80)
-    score += token.length * 12
+    score += Math.round((needle.length / haystack.length) * 80)
+    score += needle.length * 12
     return score
   }
 
@@ -33,8 +72,8 @@ function matchToken(text, token) {
   var pos = 0
   var contiguous = 0
   var previous = -2
-  for (var i = 0; i < token.length; i++) {
-    var found = text.indexOf(token.charAt(i), pos)
+  for (var i = 0; i < needle.length; i++) {
+    var found = haystack.indexOf(needle.charAt(i), pos)
     if (found === -1) return -1
     if (first === -1) first = found
     if (found === previous + 1) contiguous++
@@ -43,13 +82,21 @@ function matchToken(text, token) {
     pos = found + 1
   }
 
-  var gaps = Math.max(0, (last - first + 1) - token.length)
+  var gaps = Math.max(0, (last - first + 1) - needle.length)
   var fuzzyScore = 550
   fuzzyScore -= first * 3
   fuzzyScore -= gaps * 18
   fuzzyScore += contiguous * 10
-  fuzzyScore += token.length * 8
+  fuzzyScore += needle.length * 8
   return Math.max(1, fuzzyScore)
+}
+
+// 计算关键词在字段中的匹配分数：先做原始紧凑匹配，再兼容“带/含”填充词差异
+function matchToken(text, token) {
+  if (!text || !token) return -1
+  var rawScore = scoreMatch(compact(text, false), compact(token, false))
+  if (rawScore >= 0) return rawScore
+  return scoreMatch(compact(text, true), compact(token, true))
 }
 
 function buildFields(item) {
@@ -93,28 +140,47 @@ function scoreItem(item, keyword) {
   return total
 }
 
-// 过滤并按相关度排序；相关度相同时，使用频次高者优先
-function filterItems(items, keyword, usageCounts) {
+// 过滤并排序：搜索时相关度优先，同等相关度按标准展示顺序；分类浏览可强制标准顺序优先
+function filterItems(items, keyword, usageCounts, options) {
   if (!Array.isArray(items)) return []
   var counts = usageCounts || {}
+  var trimmed = normalize(keyword)
+  var standardFirst = !!(options && options.standardFirst)
   var rows = []
 
   items.forEach(function (item, index) {
     var score = scoreItem(item, keyword)
     if (score < 0) return
+    var priority = getPriority(item)
     rows.push({
       item: item,
       score: score,
+      priority: priority,
       usage: Number(counts[item.id]) || 0,
       index: index
     })
   })
 
-  rows.sort(function (a, b) {
-    if (b.score !== a.score) return b.score - a.score
-    if (b.usage !== a.usage) return b.usage - a.usage
-    return a.index - b.index
-  })
+  if (trimmed) {
+    rows.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score
+      if (b.usage !== a.usage) return b.usage - a.usage
+      if (a.priority !== b.priority) return a.priority - b.priority
+      return a.index - b.index
+    })
+  } else if (standardFirst) {
+    rows.sort(function (a, b) {
+      if (a.priority !== b.priority) return a.priority - b.priority
+      if (b.usage !== a.usage) return b.usage - a.usage
+      return a.index - b.index
+    })
+  } else {
+    rows.sort(function (a, b) {
+      if (b.usage !== a.usage) return b.usage - a.usage
+      if (a.priority !== b.priority) return a.priority - b.priority
+      return a.index - b.index
+    })
+  }
 
   return rows.map(function (row) { return row.item })
 }
@@ -123,6 +189,7 @@ module.exports = {
   normalize: normalize,
   tokenize: tokenize,
   matchToken: matchToken,
+  getPriority: getPriority,
   scoreItem: scoreItem,
   filterItems: filterItems
 }

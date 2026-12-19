@@ -3,7 +3,7 @@
   <view class="section">
     <view class="section-header">
       <text class="section-title">计算历史记录</text>
-      <text class="clear-btn" wx:if="{{historyList.length > 0}}" bindtap="onClearHistory">清空全部</text>
+      <text class="clear-btn" wx:if="{{historyList.length > 0}}" aria-role="button" aria-label="清空全部历史记录" bindtap="onClearHistory">清空全部</text>
     </view>
 
     <view wx:if="{{historyList.length === 0}}" class="empty-history">
@@ -12,7 +12,7 @@
     </view>
 
     <view class="history-item" wx:for="{{historyList}}" wx:key="id" wx:for-item="h">
-      <view class="history-main" hover-class="history-main-hover" data-id="{{h.id}}" bindtap="onViewHistory">
+      <view class="history-main" hover-class="history-main-hover" aria-role="button" aria-label="查看历史记录 {{h.time}}，{{h.itemCount}} 项，合计 {{h.total}} 元" data-id="{{h.id}}" bindtap="onViewHistory">
         <view class="history-info">
           <view class="history-time">{{h.time}}</view>
           <view class="history-summary">{{h.itemCount}} 项损坏 · 点击查看详情</view>
@@ -20,7 +20,7 @@
         <view class="history-total">¥{{h.total}}</view>
         <view class="history-arrow">›</view>
       </view>
-      <view class="history-delete" data-id="{{h.id}}" catchtap="onDeleteHistory">✕</view>
+      <view class="history-delete" aria-role="button" aria-label="删除历史记录 {{h.time}}" data-id="{{h.id}}" catchtap="onDeleteHistory">✕</view>
     </view>
   </view>
 
@@ -38,13 +38,13 @@
       </view>
     </view>
     <view class="desc-card">
-      <view class="feature-toggle" bindtap="onToggleFeatures">
+      <view class="feature-toggle" aria-role="button" aria-label="{{showFeatures ? '收起功能描述' : '展开功能描述'}}" bindtap="onToggleFeatures">
         <text class="desc-label">功能描述</text>
         <text class="feature-toggle-text">{{showFeatures ? '收起 ▲' : '展开 ▼'}}</text>
       </view>
       <view class="feature-list" wx:if="{{showFeatures}}">
-        <view class="feature-item">1. 内置粤交路〔1998〕38 号、粤交路〔1999〕263 号及粤公路函〔2020〕352 号共 282 项赔偿标准，三份标准项目独立展示，同名项目分别标注来源</view>
-        <view class="feature-item">2. 支持关键词模糊搜索、多关键词、分类筛选和常用项目排序，可连续添加多个项目</view>
+        <view class="feature-item">1. 内置粤交路〔1998〕38 号、粤交路〔1999〕263 号及粤公路函〔2020〕352 号共 282 项赔偿标准，三份标准项目独立展示、不合并</view>
+        <view class="feature-item">2. 常用项目按使用频次排列；关键词搜索按相关度、使用频次和 38号 → 263号 → 352号 展示顺序排列，分类浏览按标准展示顺序排列</view>
         <view class="feature-item">3. 数量支持加减调节及手动输入，实时计算小计与合计</view>
         <view class="feature-item">4. 合计金额同时显示阿拉伯数字与中文大写（财务规范格式）</view>
         <view class="feature-item">5. 一键复制赔偿清单至剪贴板，生成规范文本报告</view>
@@ -54,7 +54,7 @@
         <view class="feature-item">9. 删除或清空清单后支持撤销，降低误操作风险</view>
         <view class="feature-item">10. 标准详情页支持搜索项目，并可从详情页直接加入计算器</view>
         <view class="feature-item">11. 三份标准间项目自动关联，标准页添加项目精准对应计算器项目</view>
-        <view class="feature-item">12. 核心逻辑配备 260 个单元测试，保障计算准确性</view>
+        <view class="feature-item">12. 核心逻辑配备 321 个单元测试，保障计算准确性</view>
       </view>
       <view class="desc-divider"></view>
       <view class="desc-label">数据说明</view>
@@ -86,20 +86,22 @@
       <view class="detail-title">历史清单</view>
       <view class="detail-time">{{detailTime}}</view>
     </view>
-    <view class="detail-close" bindtap="onCloseHistoryDetail">关闭</view>
+    <view class="detail-close" aria-role="button" aria-label="关闭历史清单详情" bindtap="onCloseHistoryDetail">关闭</view>
   </view>
 
   <scroll-view class="detail-list" scroll-y>
+    <view class="detail-notice" wx:if="{{detailNotice}}">{{detailNotice}}</view>
     <view class="detail-item" wx:for="{{detailItems}}" wx:key="id" wx:for-item="d">
       <view class="detail-item-main">
         <view class="detail-item-name">
           {{d.name}}
-          <text class="source-tag source-{{d.source}}">{{d.sourceLabel}}</text>
+          <text class="source-tag source-{{d.source}}" wx:if="{{d.sourceLabel}}">{{d.sourceLabel}}</text>
         </view>
         <view class="detail-item-spec" wx:if="{{d.spec}}">{{d.spec}}</view>
-        <view class="detail-item-price">¥{{d.effectivePrice}} / {{d.unit}} × {{d.quantity}}</view>
+        <view class="detail-item-price" wx:if="{{!d.legacyMissing}}">¥{{d.effectivePrice}}{{d.unit ? ' / ' + d.unit : ''}} × {{d.quantity}}</view>
+        <view class="detail-item-price legacy-missing" wx:else>旧版本项目，无法自动恢复</view>
       </view>
-      <view class="detail-item-subtotal">¥{{d.subtotal}}</view>
+      <view class="detail-item-subtotal" wx:if="{{!d.legacyMissing}}">¥{{d.subtotal}}</view>
     </view>
     <view wx:if="{{detailItems.length === 0}}" class="detail-empty">该记录无可显示明细</view>
   </scroll-view>
@@ -109,7 +111,7 @@
     <text class="detail-total">¥{{detailTotal}}</text>
   </view>
   <view class="detail-actions">
-    <view class="detail-btn detail-btn-secondary" hover-class="detail-btn-hover" bindtap="onCopyHistoryDetail">复制清单</view>
-    <view class="detail-btn detail-btn-primary" hover-class="detail-btn-hover" bindtap="onRestoreHistory">恢复为当前清单</view>
+    <view class="detail-btn detail-btn-secondary" hover-class="detail-btn-hover" aria-role="button" aria-label="复制历史清单报告" bindtap="onCopyHistoryDetail">复制清单</view>
+    <view class="detail-btn detail-btn-primary" hover-class="detail-btn-hover" aria-role="button" aria-label="恢复历史清单为当前清单" bindtap="onRestoreHistory">恢复为当前清单</view>
   </view>
 </view>

@@ -1,18 +1,33 @@
 var STORAGE_KEY = 'usage_count'
 
+function isPlainObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
 function recordUsage(itemId) {
   try {
-    var counts = wx.getStorageSync(STORAGE_KEY) || {}
-    counts[itemId] = (counts[itemId] || 0) + 1
+    var raw = wx.getStorageSync(STORAGE_KEY)
+    var counts = isPlainObject(raw) ? Object.assign({}, raw) : {}
+    var current = Number(counts[itemId])
+    counts[itemId] = (isFinite(current) && current >= 0 ? current : 0) + 1
     wx.setStorageSync(STORAGE_KEY, counts)
+    return true
   } catch (e) {
-    // Storage 写入失败时静默忽略
+    return false
   }
 }
 
 function getUsageCounts() {
   try {
-    return wx.getStorageSync(STORAGE_KEY) || {}
+    var raw = wx.getStorageSync(STORAGE_KEY)
+    if (!isPlainObject(raw)) return {}
+    var counts = {}
+    for (var id in raw) {
+      if (!raw.hasOwnProperty(id)) continue
+      var value = Number(raw[id])
+      if (isFinite(value) && value >= 0) counts[id] = value
+    }
+    return counts
   } catch (e) {
     return {}
   }

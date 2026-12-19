@@ -148,21 +148,24 @@ describe('history.js 历史记录', function () {
       var list = history.getHistory()
       var idToDelete = list[1].id // 旧的那条
 
-      var remaining = history.deleteHistory(idToDelete)
-      assert.strictEqual(remaining.length, 1)
-      assert.strictEqual(remaining[0].total, 200)
+      var result = history.deleteHistory(idToDelete)
+      assert.strictEqual(result.ok, true)
+      assert.strictEqual(result.list.length, 1)
+      assert.strictEqual(result.list[0].total, 200)
     })
 
     it('删除不存在的 id：列表不变', function () {
       history.saveHistory({ 'a': 1 }, 100, 'r')
       var listBefore = history.getHistory()
-      var remaining = history.deleteHistory('nonexistent-id')
-      assert.strictEqual(remaining.length, listBefore.length)
+      var result = history.deleteHistory('nonexistent-id')
+      assert.strictEqual(result.ok, true)
+      assert.strictEqual(result.list.length, listBefore.length)
     })
 
     it('从空历史删除：返回 []', function () {
-      var remaining = history.deleteHistory('any-id')
-      assert.deepStrictEqual(remaining, [])
+      var result = history.deleteHistory('any-id')
+      assert.strictEqual(result.ok, true)
+      assert.deepStrictEqual(result.list, [])
     })
 
     // BUG 验证：getHistory() 异常返回 [] 时，deleteHistory 会覆盖全部数据
@@ -175,7 +178,7 @@ describe('history.js 历史记录', function () {
       wxm.setStorageError(true)
       // 此时 deleteHistory 会得到 list=[]
       // 如果是 bug 版本，会 wx.setStorageSync(STORAGE_KEY, []) 写空数组
-      var remaining = history.deleteHistory('some-id')
+      var result = history.deleteHistory('some-id')
       wxm.setStorageError(false)
 
       // 数据应该还在（如果 bug 已修复，storage 不应被覆盖）
@@ -183,7 +186,8 @@ describe('history.js 历史记录', function () {
       // 注意：因为 setStorageError(true) 也会让 wx.setStorageSync 抛异常，
       // 在未修复版本中，这行会在没有 try/catch 的情况下抛异常
       // 所以这个测试在未修复时直接崩溃
-      assert.ok(Array.isArray(remaining), '应返回数组')
+      assert.strictEqual(result.ok, false)
+      assert.strictEqual(history.getHistory().length, 1, '读取异常时不得覆盖已有历史')
     })
   })
 
@@ -210,6 +214,54 @@ describe('history.js 历史记录', function () {
       assert.doesNotThrow(function () {
         history.clearHistory()
       }, 'clearHistory 在 storage 写失败时抛出了异常 — 需要修复')
+      assert.strictEqual(history.clearHistory(), false)
+      wxm.setStorageError(false)
+    })
+  })
+
+  describe('版本与异常存储兼容', function () {
+    it('新记录保存版本号和项目快照', function () {
+      var items = [{
+        id: 'tri-130-high',
+        name: '三角形反光标志牌',
+        spec: '边长130cm 高强级',
+        unit: '块',
+        source: '1998',
+        price: 2120,
+        effectivePrice: 1000,
+        quantity: 2,
+        subtotal: 2000
+      }]
+      assert.strictEqual(history.saveHistory({ 'tri-130-high': 2 }, 2000, '快照报告', { 'tri-130-high': 1000 }, items), true)
+      var record = history.getHistory()[0]
+      assert.strictEqual(record.schemaVersion, 2)
+      assert.strictEqual(record.items.length, 1)
+      assert.strictEqual(record.items[0].effectivePrice, 1000)
+      assert.strictEqual(record.items[0].subtotal, 2000)
+    })
+
+    it('calc_history 不是数组时返回空数组而不是抛异常', function () {
+      wxm.setStorageSyncValue('calc_history', 'corrupt')
+      assert.deepStrictEqual(history.getHistory(), [])
+    })
+
+    it('过滤损坏的历史条目并兼容旧版字段', function () {
+      wxm.setStorageSyncValue('calc_history', [
+        null,
+        { id: 'legacy-1', time: '2026-01-01 10:00', cart: { 'a': 1 }, total: 10, report: '旧报告' },
+        { bad: true }
+      ])
+      var list = history.getHistory()
+      assert.strictEqual(list.length, 1)
+      assert.strictEqual(list[0].id, 'legacy-1')
+      assert.strictEqual(list[0].schemaVersion, 1)
+      assert.strictEqual(list[0].items, null)
+      assert.deepStrictEqual(list[0].customPrices, {})
+    })
+
+    it('写入失败时 saveHistory 返回 false', function () {
+      wxm.setStorageError(true)
+      assert.strictEqual(history.saveHistory({ 'a': 1 }, 10, 'r'), false)
       wxm.setStorageError(false)
     })
   })

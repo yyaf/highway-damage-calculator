@@ -43,9 +43,16 @@ describe('usage-tracker.js 使用频次追踪', function () {
       wxm.setStorageError(true)
       // 不应抛异常（try/catch 在 recordUsage 内部）
       assert.doesNotThrow(function () {
-        usage.recordUsage('safe-item')
+        assert.strictEqual(usage.recordUsage('safe-item'), false)
       })
       wxm.setStorageError(false)
+    })
+
+    it('损坏的 usage_count 会被忽略并重新建立对象', function () {
+      wxm.setStorageSyncValue('usage_count', 'corrupt')
+      assert.deepStrictEqual(usage.getUsageCounts(), {})
+      assert.strictEqual(usage.recordUsage('safe-item'), true)
+      assert.strictEqual(wxm.getStorageSync('usage_count')['safe-item'], 1)
     })
   })
 

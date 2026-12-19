@@ -202,6 +202,20 @@ describe('calc-id-matcher.js 标准项目映射', function () {
       )
     })
 
+    it('不得仅凭唯一价格和单位映射无关名称', function () {
+      assert.strictEqual(
+        matcher.findCalcId('完全不存在的名称', '', idMap, masterList, '1998', { price: 2120, unit: '块' }),
+        ''
+      )
+    })
+
+    it('文本匹配优先于错误元数据，不误映射到同价单位项目', function () {
+      assert.strictEqual(
+        matcher.findCalcId('三角形反光标志牌', '边长130cm 高强级', idMap, masterList, '1998', { price: 1150, unit: '块' }),
+        'tri-130-high'
+      )
+    })
+
     it('空名称和空规格返回空字符串', function () {
       assert.strictEqual(matcher.findCalcId('', '', idMap, masterList), '')
     })

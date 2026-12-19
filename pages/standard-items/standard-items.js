@@ -5,10 +5,42 @@ var idMatcher = require('../../utils/calc-id-matcher.js')
 var search = require('../../utils/search.js')
 
 var CART_KEY = 'current_cart'
+var CUSTOM_PRICES_KEY = 'custom_prices'
+var _knownItemIds = null
+
+function isPlainObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isKnownItemId(id) {
+  if (!_knownItemIds) {
+    _knownItemIds = {}
+    var lookup = idMatcher.buildLookupStructures()
+    lookup.masterList.forEach(function (item) { _knownItemIds[item.id] = true })
+  }
+  return !!_knownItemIds[id]
+}
 
 function readCart() {
   try {
-    return wx.getStorageSync(CART_KEY) || {}
+    var raw = wx.getStorageSync(CART_KEY)
+    if (!isPlainObject(raw)) return {}
+    var clean = {}
+    for (var id in raw) {
+      if (!raw.hasOwnProperty(id)) continue
+      var qty = calculator.parseQuantity(raw[id], { clamp: true })
+      if (qty > 0 && isKnownItemId(id)) clean[id] = qty
+    }
+    return clean
+  } catch (e) {
+    return {}
+  }
+}
+
+function readCustomPrices() {
+  try {
+    var raw = wx.getStorageSync(CUSTOM_PRICES_KEY)
+    return isPlainObject(raw) ? Object.assign({}, raw) : {}
   } catch (e) {
     return {}
   }
@@ -23,11 +55,27 @@ function writeCart(cart) {
   }
 }
 
+function writeState(cart, customPrices) {
+  var previousCart = readCart()
+  var previousPrices = readCustomPrices()
+  try {
+    wx.setStorageSync(CART_KEY, cart)
+    wx.setStorageSync(CUSTOM_PRICES_KEY, customPrices)
+    return true
+  } catch (e) {
+    try {
+      wx.setStorageSync(CART_KEY, previousCart)
+      wx.setStorageSync(CUSTOM_PRICES_KEY, previousPrices)
+    } catch (rollbackError) {}
+    return false
+  }
+}
+
 function countCart(cart) {
   var count = 0
-  if (!cart) return count
+  if (!isPlainObject(cart)) return count
   for (var id in cart) {
-    if (cart.hasOwnProperty(id) && cart[id] > 0) count++
+    if (cart.hasOwnProperty(id) && calculator.parseQuantity(cart[id], { clamp: true }) > 0) count++
   }
   return count
 }
@@ -195,9 +243,12 @@ var _pageDef = {
     }
   },
 
-  _showUndo: function (text, cartSnapshot) {
+  _showUndo: function (text, cartSnapshot, customPricesSnapshot) {
     if (this._undoTimer) clearTimeout(this._undoTimer)
-    this._undoSnapshot = Object.assign({}, cartSnapshot)
+    this._undoSnapshot = {
+      cart: Object.assign({}, cartSnapshot),
+      customPrices: Object.assign({}, customPricesSnapshot || {})
+    }
     this.setData({ undoVisible: true, undoText: text })
     var that = this
     this._undoTimer = setTimeout(function () {
@@ -212,24 +263,21 @@ var _pageDef = {
 
   onUndoRemove: function () {
     if (!this._undoSnapshot) return
-    var cart = Object.assign({}, this._undoSnapshot)
-    if (this._undoTimer) clearTimeout(this._undoTimer)
-    this._undoTimer = null
-    this._undoSnapshot = null
-    if (!writeCart(cart)) {
+    var snapshot = this._undoSnapshot
+    var cart = Object.assign({}, snapshot.cart)
+    if (!writeState(cart, Object.assign({}, snapshot.customPrices))) {
       wx.showToast({ title: '恢复失败', icon: 'none' })
       return
     }
-    var categories = this._attachCalcInfo(this.data.categories, cart)
+    if (this._undoTimer) clearTimeout(this._undoTimer)
+    this._undoTimer = null
+    this._undoSnapshot = null
     this.setData({
-      categories: categories,
       cartCount: countCart(cart),
       undoVisible: false,
       undoText: ''
     })
-    if (this.data.isSearching) {
-      this._refreshSearchResults(this.data.searchKeyword, categories)
-    }
+    this._refreshCartStatus(this.data.categories, cart)
   },
 
   onCategoryTap: function (e) {
@@ -258,27 +306,30 @@ var _pageDef = {
   // 点击整张项目卡片切换添加/移除
   onAddItem: function (e) {
     var calcId = e.currentTarget.dataset.calcId
-    if (!calcId) return
+    if (!calcId) {
+      wx.showToast({ title: '该项目暂无法关联计算器', icon: 'none' })
+      return
+    }
 
     this._invalidateUndo()
     var cart = Object.assign({}, readCart())
     var previousCart = Object.assign({}, cart)
+    var previousPrices = readCustomPrices()
     var itemName = this._findItemName(calcId, this.data.categories)
 
     if (cart[calcId] && cart[calcId] > 0) {
       // 已在购物车中 → 移除
       delete cart[calcId]
-      if (!writeCart(cart)) {
+      var customPrices = Object.assign({}, previousPrices)
+      delete customPrices[calcId]
+      if (!writeState(cart, customPrices)) {
         wx.showToast({ title: '保存失败', icon: 'none' })
         return
       }
 
-      var categories = this._attachCalcInfo(this.data.categories, cart)
-      this.setData({ categories: categories, cartCount: countCart(cart) })
-      if (this.data.isSearching) {
-        this._refreshSearchResults(this.data.searchKeyword, categories)
-      }
-      this._showUndo('已移除：' + (itemName || '项目'), previousCart)
+      this.setData({ cartCount: countCart(cart) })
+      this._refreshCartStatus(this.data.categories, cart)
+      this._showUndo('已移除：' + (itemName || '项目'), previousCart, previousPrices)
     } else {
       // 不在购物车中 → 添加
       cart = calculator.addItem(cart, calcId)
@@ -289,14 +340,17 @@ var _pageDef = {
 
       usageTracker.recordUsage(calcId)
 
-      var categories = this._attachCalcInfo(this.data.categories, cart)
-      this.setData({ categories: categories, cartCount: countCart(cart) })
-      if (this.data.isSearching) {
-        this._refreshSearchResults(this.data.searchKeyword, categories)
-      }
+      this.setData({ cartCount: countCart(cart) })
+      this._refreshCartStatus(this.data.categories, cart)
 
       wx.showToast({ title: '已添加到计算器', icon: 'success', duration: 1000 })
     }
+  },
+
+  onUnload: function () {
+    if (this._undoTimer) clearTimeout(this._undoTimer)
+    this._undoTimer = null
+    this._undoSnapshot = null
   }
 }
 

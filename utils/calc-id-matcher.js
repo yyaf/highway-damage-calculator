@@ -7,7 +7,13 @@ var _cachedLookup = null
 var SOURCE_ALIASES = {
   '1998|污染公路（油类品、化学物品-水泥路面）|': 'pollute-oil-cc-1998',
   '1998|污染公路（油类品、化学物品-沥青路面）|': 'pollute-oil-ac-1998',
-  '1998|污染公路（其它物品）|': 'pollute-other-1998'
+  '1998|污染公路（其它物品）|': 'pollute-other-1998',
+  '1998|砼预制件铺砌边沟、截水沟|': 'precast-ditch-1998',
+  '1998|普通钢筋砼梁柱式护栏|': 'brg-rc-beam',
+  '1998|普通金属制梁柱式护栏|': 'brg-metal-beam-1998',
+  '1998|普通钢筋砼柱、金属混合式护栏|': 'brg-mixed',
+  '1998|不锈钢护栏、豪华型护栏、其它型式护栏|按实计算': 'brg-other',
+  '2020|普通金属制梁柱式护栏|': 'brg-metal-beam-2020'
 }
 
 // 统一建材术语和常见异体写法
@@ -57,19 +63,26 @@ function buildLookupStructures() {
   return _cachedLookup
 }
 
-function selectCandidates(masterList, source, meta) {
-  var list = source
+function selectCandidates(masterList, source) {
+  return source
     ? masterList.filter(function (item) { return item.source === source })
     : masterList.slice()
+}
 
-  if (meta && typeof meta.price === 'number' && meta.unit !== undefined) {
-    var metaList = list.filter(function (item) {
-      return item.price === meta.price && item.unit === meta.unit
-    })
-    if (metaList.length > 0) list = metaList
+function narrowByMeta(list, meta) {
+  if (!meta || typeof meta.price !== 'number' || meta.unit === undefined) return list
+  return list.filter(function (item) {
+    return item.price === meta.price && item.unit === meta.unit
+  })
+}
+
+function pickUniqueCandidate(matches, meta) {
+  if (matches.length === 1) return matches[0].id
+  if (matches.length > 1) {
+    var narrowed = narrowByMeta(matches, meta)
+    if (narrowed.length === 1) return narrowed[0].id
   }
-
-  return list
+  return ''
 }
 
 // 查找标准项目对应的计算器 ID。
@@ -98,7 +111,7 @@ function findCalcId(itemName, itemSpec, idMap, masterList, source, meta) {
     if (SOURCE_ALIASES[key]) return SOURCE_ALIASES[key]
   }
 
-  var candidates = selectCandidates(masterList, source, meta)
+  var candidates = selectCandidates(masterList, source)
   if (candidates.length === 0) return ''
 
   var rawFull = normalizeText(itemName + itemSpec)
@@ -107,18 +120,13 @@ function findCalcId(itemName, itemSpec, idMap, masterList, source, meta) {
     var full = normalizeText(item.name + item.spec)
     return full === rawFull || withoutFillers(full) === rawFullLoose
   })
-  if (exactFull.length === 1) return exactFull[0].id
+  if (exactFull.length > 0) return pickUniqueCandidate(exactFull, meta)
 
   var rawName = normalizeText(itemName)
   var nameMatches = candidates.filter(function (item) {
     return normalizeText(item.name) === rawName
   })
-  if (nameMatches.length === 1) return nameMatches[0].id
-
-  // 来源、价格、单位均一致且只剩一个候选时，可直接确认
-  if (source && meta && candidates.length === 1) {
-    return candidates[0].id
-  }
+  if (nameMatches.length > 0) return pickUniqueCandidate(nameMatches, meta)
 
   return ''
 }

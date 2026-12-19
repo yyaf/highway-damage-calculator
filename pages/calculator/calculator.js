@@ -4,16 +4,21 @@ var usage = require('../../utils/usage-tracker.js')
 var history = require('../../utils/history.js')
 var search = require('../../utils/search.js')
 
+var _allItemsCache = null
+
 function getAllItems() {
+  if (_allItemsCache) return _allItemsCache
   var allItems = []
   prices.categories.forEach(function (cat) {
     cat.items.forEach(function (item) {
       allItems.push(Object.assign({}, item, {
         categoryId: cat.id,
-        categoryName: cat.name
+        categoryName: cat.name,
+        priority: search.getPriority(item)
       }))
     })
   })
+  _allItemsCache = allItems
   return allItems
 }
 
@@ -66,26 +71,31 @@ var _pageDef = {
       savedPrices = wx.getStorageSync('custom_prices')
     } catch (e) {}
 
-    var initialData = { priceMap: priceMap }
+    var cleanPrices = calc.sanitizeCustomPrices(savedPrices, priceMap)
+    var initialData = { priceMap: priceMap, customPrices: cleanPrices }
     var cleanCart = savedCart ? calc.sanitizeCart(savedCart, priceMap) : null
     if (cleanCart) initialData.cart = cleanCart
-    if (savedPrices) initialData.customPrices = savedPrices
     this.setData(initialData)
 
-    if (savedCart && cleanCart && Object.keys(cleanCart).length !== Object.keys(savedCart).length) {
+    if (savedCart && cleanCart && JSON.stringify(savedCart) !== JSON.stringify(cleanCart)) {
       this.saveCart()
+    }
+    if (savedPrices && JSON.stringify(savedPrices) !== JSON.stringify(cleanPrices)) {
+      this.saveCustomPrices()
     }
     this.refreshSelected()
   },
 
   onShow: function () {
     // 从其他 tab 切回时刷新购物车（支持标准页直接添加项目 / 历史记录跳转）
+    var stateChanged = false
     try {
       var savedCart = wx.getStorageSync('current_cart')
       if (savedCart) {
         var cleanCart = calc.sanitizeCart(savedCart, this.data.priceMap)
+        if (JSON.stringify(this.data.cart) !== JSON.stringify(cleanCart)) stateChanged = true
         this.setData({ cart: cleanCart })
-        if (Object.keys(cleanCart).length !== Object.keys(savedCart).length) {
+        if (JSON.stringify(savedCart) !== JSON.stringify(cleanCart)) {
           this.saveCart()
         }
       }
@@ -93,10 +103,14 @@ var _pageDef = {
 
     try {
       var savedPrices = wx.getStorageSync('custom_prices')
-      if (savedPrices) {
-        this.setData({ customPrices: savedPrices })
+      var cleanPrices = calc.sanitizeCustomPrices(savedPrices, this.data.priceMap)
+      if (JSON.stringify(this.data.customPrices) !== JSON.stringify(cleanPrices)) stateChanged = true
+      this.setData({ customPrices: cleanPrices })
+      if (savedPrices && JSON.stringify(savedPrices) !== JSON.stringify(cleanPrices)) {
+        this.saveCustomPrices()
       }
     } catch (e) {}
+    if (stateChanged) this._invalidateUndo()
     this.refreshSelected()
     // 历史记录跳转过来时显示提示
     try {
@@ -166,7 +180,7 @@ var _pageDef = {
     } else if (categoryId && categoryId !== 'common') {
       var category = prices.categories.filter(function (cat) { return cat.id === categoryId })[0]
       var categoryItems = allItems.filter(function (item) { return item.categoryId === categoryId })
-      results = search.filterItems(categoryItems, '', counts)
+      results = search.filterItems(categoryItems, '', counts, { standardFirst: true })
       headerText = (category ? category.name : '分类') + ' · ' + results.length + ' 项'
     } else {
       var common = search.filterItems(allItems, '', counts)
@@ -215,8 +229,14 @@ var _pageDef = {
 
   // 浮层内点击物品 — 直接 +1，保持浮层打开便于连续添加
   onQuickAdd: function (e) {
-    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
+    if (!this.data.priceMap[itemId]) return
+    var currentQty = calc.parseQuantity(this.data.cart[itemId], { clamp: true }) || 0
+    if (currentQty >= calc.MAX_QUANTITY) {
+      wx.showToast({ title: '数量已达上限', icon: 'none' })
+      return
+    }
+    this._invalidateUndo()
     var cart = calc.addItem(Object.assign({}, this.data.cart), itemId)
     usage.recordUsage(itemId)
     this.setData({ cart: cart })
@@ -226,8 +246,14 @@ var _pageDef = {
 
   // 已选清单中增加数量
   onIncrease: function (e) {
-    this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
+    if (!this.data.priceMap[itemId]) return
+    var currentQty = calc.parseQuantity(this.data.cart[itemId], { clamp: true }) || 0
+    if (currentQty >= calc.MAX_QUANTITY) {
+      wx.showToast({ title: '数量已达上限', icon: 'none' })
+      return
+    }
+    this._invalidateUndo()
     var cart = calc.addItem(Object.assign({}, this.data.cart), itemId)
     usage.recordUsage(itemId)
     this.setData({ cart: cart })
@@ -243,10 +269,13 @@ var _pageDef = {
     var oldPrices = Object.assign({}, this.data.customPrices)
     var oldQty = oldCart[itemId] || 0
     var cart = calc.removeItem(Object.assign({}, oldCart), itemId)
-    this.setData({ cart: cart })
+    var cp = Object.assign({}, oldPrices)
+    if (!cart[itemId]) delete cp[itemId]
+    this.setData({ cart: cart, customPrices: cp })
     this.refreshSelected()
     this.saveCart()
     if (oldQty > 0 && !cart[itemId]) {
+      this.saveCustomPrices()
       this._showUndo('已移除：' + this._getItemName(itemId), oldCart, oldPrices)
     }
   },
@@ -258,7 +287,9 @@ var _pageDef = {
     var oldCart = Object.assign({}, this.data.cart)
     var oldPrices = Object.assign({}, this.data.customPrices)
     var cart = calc.setQuantity(Object.assign({}, this.data.cart), itemId, 0)
-    var changes = { cart: cart }
+    var cp = Object.assign({}, oldPrices)
+    delete cp[itemId]
+    var changes = { cart: cart, customPrices: cp }
     if (this.data.editingId === itemId) {
       changes.editingId = ''
       changes.editingValue = 0
@@ -270,18 +301,17 @@ var _pageDef = {
     this.setData(changes)
     this.refreshSelected()
     this.saveCart()
+    this.saveCustomPrices()
     this._showUndo('已移除：' + this._getItemName(itemId), oldCart, oldPrices)
   },
 
   // 开始手动编辑数量 — 点击数字切换为输入框
   onStartEditQty: function (e) {
     this._invalidateUndo()
+    if (this.data.editingPriceId) this._saveEditingPrice()
     var itemId = e.currentTarget.dataset.id
     if (this.data.editingId && this.data.editingId !== itemId) {
-      var cart = calc.setQuantity(Object.assign({}, this.data.cart), this.data.editingId, this.data.editingValue)
-      this.setData({ cart: cart })
-      this.refreshSelected()
-      this.saveCart()
+      this._commitQuantity(this.data.editingId, this.data.editingValue, true)
     }
     this.setData({
       editingId: itemId,
@@ -291,22 +321,43 @@ var _pageDef = {
 
   // 编辑过程中实时追踪输入值
   onEditQtyInput: function (e) {
-    var val = parseInt(e.detail.value, 10)
-    this.setData({ editingValue: isFinite(val) ? Math.max(0, val) : 0 })
+    this.setData({ editingValue: e.detail.value == null ? '' : e.detail.value })
+  },
+
+  _commitQuantity: function (itemId, rawValue, showUndoOnZero) {
+    var qty = calc.parseQuantity(rawValue)
+    if (qty === null) {
+      wx.showToast({ title: '数量需为 0-' + calc.MAX_QUANTITY + ' 的整数', icon: 'none' })
+      this.setData({ editingId: '', editingValue: 0 })
+      return false
+    }
+
+    var oldCart = Object.assign({}, this.data.cart)
+    var oldPrices = Object.assign({}, this.data.customPrices)
+    var cart = calc.setQuantity(Object.assign({}, oldCart), itemId, qty)
+    var cp = Object.assign({}, oldPrices)
+    if (qty === 0) delete cp[itemId]
+    this.setData({ cart: cart, customPrices: cp, editingId: '', editingValue: 0 })
+    this.refreshSelected()
+    this.saveCart()
+    if (qty === 0) {
+      this.saveCustomPrices()
+      if (showUndoOnZero && oldCart[itemId] > 0) {
+        this._showUndo('已移除：' + this._getItemName(itemId), oldCart, oldPrices)
+      }
+    }
+    return true
   },
 
   // 点击空白区域 — 保存编辑内容后退出编辑
   onCancelEdit: function () {
     this._invalidateUndo()
-    if (this.data.editingId) {
-      var cart = calc.setQuantity(Object.assign({}, this.data.cart), this.data.editingId, this.data.editingValue)
-      this.setData({ cart: cart, editingId: '', editingValue: 0 })
-      this.refreshSelected()
-      this.saveCart()
-    }
     // 单价编辑中 → 保存后退出
     if (this.data.editingPriceId) {
       this._saveEditingPrice()
+    }
+    if (this.data.editingId) {
+      this._commitQuantity(this.data.editingId, this.data.editingValue, true)
     }
   },
 
@@ -314,18 +365,14 @@ var _pageDef = {
   onEndEditQty: function (e) {
     this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
-    var val = parseInt(e.detail.value) || 0
-    var cart = calc.setQuantity(Object.assign({}, this.data.cart), itemId, val)
-    this.setData({ cart: cart, editingId: '', editingValue: 0 })
-    this.refreshSelected()
-    this.saveCart()
+    this._commitQuantity(itemId, e.detail.value, true)
   },
 
   // 刷新已选清单和合计
   refreshSelected: function () {
     var priceMap = this.data.priceMap
     var cart = calc.sanitizeCart(this.data.cart, priceMap)
-    var cp = this.data.customPrices || {}
+    var cp = calc.sanitizeCustomPrices(this.data.customPrices, priceMap)
     var total = calc.getTotal(cart, priceMap, cp)
     var selectedList = calc.getDetail(cart, priceMap, cp)
     var totalChinese = calc.numberToChinese(total)
@@ -333,6 +380,7 @@ var _pageDef = {
 
     this.setData({
       cart: cart,
+      customPrices: cp,
       total: total,
       totalChinese: totalChinese,
       selectedCount: selectedList.length,
@@ -346,11 +394,23 @@ var _pageDef = {
   },
 
   saveCart: function () {
-    try { wx.setStorageSync('current_cart', this.data.cart) } catch (e) {}
+    try {
+      wx.setStorageSync('current_cart', this.data.cart)
+      return true
+    } catch (e) {
+      wx.showToast({ title: '购物车保存失败', icon: 'none' })
+      return false
+    }
   },
 
   saveCustomPrices: function () {
-    try { wx.setStorageSync('custom_prices', this.data.customPrices) } catch (e) {}
+    try {
+      wx.setStorageSync('custom_prices', this.data.customPrices)
+      return true
+    } catch (e) {
+      wx.showToast({ title: '单价保存失败', icon: 'none' })
+      return false
+    }
   },
 
   _getItemName: function (itemId) {
@@ -434,6 +494,9 @@ var _pageDef = {
 
   // 开始编辑自定义单价
   onStartEditPrice: function (e) {
+    if (this.data.editingId) {
+      this._commitQuantity(this.data.editingId, this.data.editingValue, true)
+    }
     var itemId = e.currentTarget.dataset.id
     if (this.data.editingPriceId && this.data.editingPriceId !== itemId) {
       this._saveEditingPrice()
@@ -444,8 +507,7 @@ var _pageDef = {
 
   // 实时追踪单价输入
   onEditPriceInput: function (e) {
-    var val = parseFloat(e.detail.value)
-    this.setData({ editingPriceValue: isFinite(val) && val > 0 ? val : 0 })
+    this.setData({ editingPriceValue: e.detail.value == null ? '' : e.detail.value })
   },
 
   // 保存正在编辑的单价
@@ -453,7 +515,12 @@ var _pageDef = {
     if (!this.data.editingPriceId) return
     this._invalidateUndo()
     var pid = this.data.editingPriceId
-    var val = calc.roundMoney(this.data.editingPriceValue || 0)
+    var val = calc.parsePrice(this.data.editingPriceValue)
+    if (val === null) {
+      wx.showToast({ title: '请输入 0-' + calc.MAX_CUSTOM_PRICE + ' 的有效单价', icon: 'none' })
+      this.setData({ editingPriceId: '', editingPriceValue: 0 })
+      return
+    }
     var cp = Object.assign({}, this.data.customPrices)
     if (val > 0) {
       cp[pid] = val
@@ -469,7 +536,12 @@ var _pageDef = {
   onEndEditPrice: function (e) {
     this._invalidateUndo()
     var itemId = e.currentTarget.dataset.id
-    var val = calc.roundMoney(parseFloat(e.detail.value) || 0)
+    var val = calc.parsePrice(e.detail.value)
+    if (val === null) {
+      wx.showToast({ title: '请输入 0-' + calc.MAX_CUSTOM_PRICE + ' 的有效单价', icon: 'none' })
+      this.setData({ editingPriceId: '', editingPriceValue: 0 })
+      return
+    }
     var cp = Object.assign({}, this.data.customPrices)
     if (val > 0) {
       cp[itemId] = val
@@ -484,7 +556,7 @@ var _pageDef = {
   onCopyReport: function () {
     var priceMap = this.data.priceMap
     var cart = calc.sanitizeCart(this.data.cart, priceMap)
-    var cp = this.data.customPrices || {}
+    var cp = calc.sanitizeCustomPrices(this.data.customPrices, priceMap)
     var incomplete = calc.getIncompleteItems(cart, priceMap, cp)
     if (incomplete.length > 0) {
       var that = this
@@ -516,10 +588,14 @@ var _pageDef = {
       return
     }
     var total = calc.getTotal(cart, priceMap, cp)
+    var detail = calc.getDetail(cart, priceMap, cp)
     wx.setClipboardData({
       data: report,
       success: function () {
-        history.saveHistory(cart, total, report, cp)
+        var saved = history.saveHistory(cart, total, report, cp, detail)
+        if (!saved) {
+          wx.showToast({ title: '已复制，但历史记录保存失败', icon: 'none' })
+        }
       },
       fail: function () {
         wx.showToast({ title: '复制失败', icon: 'error' })
@@ -528,7 +604,13 @@ var _pageDef = {
   },
 
   // 阻止浮层遮罩下滚动穿透
-  preventMove: function () {}
+  preventMove: function () {},
+
+  onUnload: function () {
+    if (this._undoTimer) clearTimeout(this._undoTimer)
+    this._undoTimer = null
+    this._undoSnapshot = null
+  }
 }
 Page(_pageDef)
 module.exports = { pageDef: _pageDef }

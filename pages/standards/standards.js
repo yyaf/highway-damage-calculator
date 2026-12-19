@@ -1,15 +1,20 @@
 var prices = require('../../data/prices.js')
 
+var knownItemIds = {}
+prices.categories.forEach(function (cat) {
+  cat.items.forEach(function (item) { knownItemIds[item.id] = true })
+})
+
 function countCart(cart) {
   var count = 0
-  if (!cart) return count
+  if (!cart || typeof cart !== 'object' || Array.isArray(cart)) return count
   for (var id in cart) {
-    if (cart.hasOwnProperty(id) && cart[id] > 0) count++
+    if (cart.hasOwnProperty(id) && knownItemIds[id] && Number(cart[id]) > 0) count++
   }
   return count
 }
 
-Page({
+var _pageDef = {
   data: {
     standards: prices.standards.map(function (s) {
       var count = 0
@@ -43,4 +48,7 @@ Page({
       url: '/pages/standard-items/standard-items?id=' + id
     })
   }
-})
+}
+
+Page(_pageDef)
+module.exports = { pageDef: _pageDef }

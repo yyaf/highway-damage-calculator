@@ -1,4 +1,4 @@
-Component({
+var componentDef = {
   properties: {
     selected: {
       type: Number,
@@ -36,8 +36,13 @@ Component({
   methods: {
     switchTab: function (e) {
       var index = e.currentTarget.dataset.index
-      var path = this.data.list[index].pagePath
+      var item = this.data.list[index]
+      if (!item || !item.pagePath) return
+      var path = item.pagePath
       wx.switchTab({ url: path })
     }
   }
-})
+}
+
+Component(componentDef)
+module.exports = { componentDef: componentDef }

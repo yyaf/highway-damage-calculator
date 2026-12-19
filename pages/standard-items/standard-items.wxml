@@ -4,15 +4,16 @@
 <!-- 标准内搜索 -->
 <view class="standard-search-wrap">
   <view class="standard-search-box">
-    <text class="standard-search-icon">🔍</text>
+    <text class="standard-search-icon" aria-hidden="true">🔍</text>
     <input
       class="standard-search-input"
       placeholder="在 {{standardItemCount}} 项标准中搜索"
+      aria-label="在当前标准中搜索项目"
       value="{{searchKeyword}}"
       bindinput="onSearchInput"
       confirm-type="search"
     />
-    <view class="standard-search-clear" wx:if="{{searchKeyword}}" hover-class="standard-search-clear-hover" catchtap="onClearStandardSearch">×</view>
+    <view class="standard-search-clear" wx:if="{{searchKeyword}}" hover-class="standard-search-clear-hover" aria-role="button" aria-label="清空标准搜索关键词" catchtap="onClearStandardSearch">×</view>
   </view>
 </view>
 
@@ -26,6 +27,9 @@
       wx:for-item="item"
       id="{{item.id}}"
       data-id="{{item.id}}"
+      aria-role="button"
+      aria-label="{{item.name}}分类"
+      aria-selected="{{activeCategoryId === item.id}}"
       bindtap="onCategoryTap"
     >{{item.name}} ({{item.count}})</view>
   </scroll-view>
@@ -42,6 +46,8 @@
     wx:key="_key"
     wx:for-item="item"
     data-calc-id="{{item._calcId}}"
+    aria-role="button"
+    aria-label="{{item._inCart ? '从计算器移除' : '添加到计算器'}}{{item.name}}"
     bindtap="onAddItem"
   >
     <view class="readonly-info">
@@ -71,6 +77,8 @@
         wx:key="_key"
         wx:for-item="item"
         data-calc-id="{{item._calcId}}"
+        aria-role="button"
+        aria-label="{{item._inCart ? '从计算器移除' : '添加到计算器'}}{{item.name}}"
         bindtap="onAddItem"
       >
         <view class="readonly-info">
@@ -93,7 +101,7 @@
 <!-- 撤销操作栏 -->
 <view class="undo-bar" wx:if="{{undoVisible}}">
   <text class="undo-text">{{undoText}}</text>
-  <text class="undo-btn" bindtap="onUndoRemove">撤销</text>
+  <text class="undo-btn" aria-role="button" aria-label="撤销上一步操作" bindtap="onUndoRemove">撤销</text>
 </view>
 
 <!-- 自定义底部导航栏 -->

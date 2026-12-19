@@ -287,14 +287,15 @@ describe('calculator page 状态管理', function () {
       assert.strictEqual(pageCtx.data.editingId, '')
     })
 
-    it('onEndEditQty 非法值 clamp 为 0 并删除', function () {
+    it('onEndEditQty 非法值保持原数量并退出编辑', function () {
       pageCtx.data.cart = { 'tri-130-high': 1 }
       var mockEvent = {
         currentTarget: { dataset: { id: 'tri-130-high' } },
         detail: { value: 'abc' }
       }
       pageCtx.onEndEditQty(mockEvent)
-      assert.strictEqual(pageCtx.data.cart['tri-130-high'], undefined)
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], 1)
+      assert.strictEqual(pageCtx.data.editingId, '')
     })
 
     it('onCancelEdit 保存当前编辑数量值', function () {
@@ -502,6 +503,47 @@ describe('calculator page 状态管理', function () {
       assert.strictEqual(pageCtx.data.cart['fiber-28'], 1)
       assert.strictEqual(pageCtx.data.selectedCount, 2)
     })
+
+    it('搜索同名项目不合并，按 1998 → 2020 展示顺序排列且不使用优先标签', function () {
+      pageCtx.onSearchInput({ detail: { value: '钢管反光示警桩' } })
+      var items = pageCtx.data.dropdownItems
+      var ids = items.map(function (item) { return item.id })
+      assert.ok(ids.indexOf('warn-post-89-1998') !== -1)
+      assert.ok(ids.indexOf('warn-post-89-2020') !== -1)
+      assert.ok(items.length >= 4, '应保留多个标准的独立项目')
+
+      var last1998 = -1
+      var first2020 = -1
+      items.forEach(function (item, index) {
+        if (item.source === '1998') last1998 = index
+        if (item.source === '2020' && first2020 === -1) first2020 = index
+      })
+      assert.ok(last1998 !== -1 && first2020 !== -1)
+      assert.ok(last1998 < first2020, '1998 项目应全部排在 2020 项目之前')
+      assert.strictEqual(items[0].source, '1998')
+      assert.ok(items.every(function (item) { return !item.priorityLabel }), '不应再显示“优先”标签')
+    })
+
+    it('关键词搜索同等相关度下，使用频次高的项目优先显示', function () {
+      wxm.setStorageSyncValue('usage_count', { 'warn-post-89-2020': 10 })
+      pageCtx.onSearchInput({ detail: { value: '钢管反光示警桩' } })
+      assert.strictEqual(pageCtx.data.dropdownItems[0].id, 'warn-post-89-2020')
+      assert.strictEqual(pageCtx.data.dropdownItems[1].source, '1998')
+    })
+
+    it('分类浏览按 1998 → 1999 → 2020 顺序展示', function () {
+      pageCtx.onCategoryFilterTap({ currentTarget: { dataset: { id: 'pavement' } } })
+      var priorities = pageCtx.data.dropdownItems.map(function (item) { return item.priority })
+      assert.ok(priorities.indexOf(0) !== -1)
+      assert.ok(priorities.indexOf(1) !== -1)
+      assert.ok(priorities.indexOf(2) !== -1)
+      assert.deepStrictEqual(priorities, priorities.slice().sort(function (a, b) { return a - b }))
+    })
+
+    it('不新增合同价分类，继续使用按实计算机制', function () {
+      assert.strictEqual(pageCtx.data.categoryFilters.length, 16)
+      assert.ok(!pageCtx.data.categoryFilters.some(function (f) { return f.id === 'contract' }))
+    })
   })
 
   describe('按实计算提醒与复制确认', function () {
@@ -601,6 +643,77 @@ describe('calculator page 状态管理', function () {
       } finally {
         wx.showModal = originalShowModal
       }
+    })
+
+    it('跨页修改购物车后旧撤销快照失效', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1 }
+      pageCtx.refreshSelected()
+      pageCtx.onRemoveItem({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      assert.strictEqual(pageCtx.data.undoVisible, true)
+
+      wxm.setStorageSyncValue('current_cart', { 'fiber-38': 1 })
+      pageCtx.onShow()
+      assert.strictEqual(pageCtx.data.undoVisible, false)
+
+      pageCtx.onUndoRemove()
+      assert.deepStrictEqual(pageCtx.data.cart, { 'fiber-38': 1 })
+    })
+  })
+
+  describe('输入边界与自定义单价生命周期', function () {
+    it('达到数量上限后快捷添加不再增加', function () {
+      pageCtx.data.cart = { 'tri-130-high': calc.MAX_QUANTITY }
+      pageCtx.onQuickAdd({ currentTarget: { dataset: { id: 'tri-130-high' } } })
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], calc.MAX_QUANTITY)
+    })
+
+    it('移除项目会清理自定义单价，撤销后恢复', function () {
+      pageCtx.data.cart = { 'post-gantry': 1 }
+      pageCtx.data.customPrices = { 'post-gantry': 300 }
+      pageCtx.refreshSelected()
+      pageCtx.onRemoveItem({ currentTarget: { dataset: { id: 'post-gantry' } } })
+      assert.deepStrictEqual(pageCtx.data.customPrices, {})
+      assert.deepStrictEqual(wxm.getStorageSync('custom_prices'), {})
+
+      pageCtx.onUndoRemove()
+      assert.strictEqual(pageCtx.data.cart['post-gantry'], 1)
+      assert.strictEqual(pageCtx.data.customPrices['post-gantry'], 300)
+      assert.strictEqual(wxm.getStorageSync('custom_prices')['post-gantry'], 300)
+    })
+
+    it('非法自定义单价不覆盖原有有效单价', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1 }
+      pageCtx.data.customPrices = { 'tri-130-high': 500 }
+      pageCtx.refreshSelected()
+      pageCtx.onEndEditPrice({
+        currentTarget: { dataset: { id: 'tri-130-high' } },
+        detail: { value: 'abc' }
+      })
+      assert.strictEqual(pageCtx.data.customPrices['tri-130-high'], 500)
+      assert.strictEqual(pageCtx.data.editingPriceId, '')
+    })
+
+    it('超大数量输入不会删除项目', function () {
+      pageCtx.data.cart = { 'tri-130-high': 1 }
+      pageCtx.refreshSelected()
+      pageCtx.onEndEditQty({
+        currentTarget: { dataset: { id: 'tri-130-high' } },
+        detail: { value: '10000000000000000' }
+      })
+      assert.strictEqual(pageCtx.data.cart['tri-130-high'], 1)
+    })
+
+    it('复制清单时保存带版本号的项目快照', function () {
+      pageCtx.data.cart = { 'tri-130-high': 2 }
+      pageCtx.data.customPrices = { 'tri-130-high': 1000 }
+      pageCtx.refreshSelected()
+      pageCtx.onCopyReport()
+      var record = wxm.getStorageSync('calc_history')[0]
+      assert.strictEqual(record.schemaVersion, 2)
+      assert.strictEqual(record.items.length, 1)
+      assert.strictEqual(record.items[0].id, 'tri-130-high')
+      assert.strictEqual(record.items[0].effectivePrice, 1000)
+      assert.strictEqual(record.items[0].subtotal, 2000)
     })
   })
 

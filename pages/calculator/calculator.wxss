@@ -52,12 +52,12 @@ page {
 }
 
 .search-clear {
-  width: 72rpx;
-  height: 72rpx;
-  line-height: 68rpx;
+  width: 88rpx;
+  height: 88rpx;
+  line-height: 84rpx;
   text-align: center;
   font-size: 42rpx;
-  color: #888;
+  color: #666;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -68,13 +68,13 @@ page {
 }
 
 .search-arrow {
-  width: 72rpx;
-  height: 72rpx;
+  width: 88rpx;
+  height: 88rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20rpx;
-  color: #777;
+  font-size: 24rpx;
+  color: #666;
   transition: transform 0.25s;
   border-radius: 50%;
   flex-shrink: 0;
@@ -129,12 +129,22 @@ page {
   color: #666;
 }
 
+.priority-note {
+  flex-shrink: 0;
+  padding: 12rpx 24rpx;
+  background: #f8fafc;
+  border-bottom: 1rpx solid #eef2f6;
+  color: #666;
+  font-size: 24rpx;
+  line-height: 1.4;
+}
+
 .dropdown-close {
   font-size: 26rpx;
   color: var(--primary);
   min-width: 88rpx;
-  min-height: 72rpx;
-  line-height: 72rpx;
+  min-height: 88rpx;
+  line-height: 88rpx;
   text-align: center;
   margin: -8rpx -8rpx -8rpx 0;
   border-radius: 16rpx;
@@ -150,8 +160,8 @@ page {
 
 .category-chip {
   display: inline-block;
-  min-height: 72rpx;
-  line-height: 72rpx;
+  min-height: 88rpx;
+  line-height: 88rpx;
   padding: 0 24rpx;
   margin-right: 10rpx;
   border-radius: 36rpx;
@@ -180,7 +190,7 @@ page {
 .dropdown-empty {
   text-align: center;
   padding: 80rpx 0;
-  color: #777;
+  color: #666;
   font-size: 28rpx;
 }
 
@@ -224,8 +234,8 @@ page {
   padding: 2rpx 10rpx;
   border-radius: 8rpx;
   background: #f3f5f8;
-  color: #777;
-  font-size: 22rpx;
+  color: #666;
+  font-size: 24rpx;
 }
 
 .dropdown-item-price {
@@ -235,7 +245,7 @@ page {
 }
 
 .price-calc {
-  color: #777;
+  color: #666;
   font-style: italic;
 }
 
@@ -246,7 +256,7 @@ page {
   text-align: center;
   background: var(--primary);
   color: #fff;
-  font-size: 22rpx;
+  font-size: 24rpx;
   border-radius: 20rpx;
   padding: 0 10rpx;
   margin-right: 14rpx;
@@ -319,7 +329,7 @@ page {
 
 .empty-init-desc {
   font-size: 24rpx;
-  color: #777;
+  color: #666;
   text-align: center;
   line-height: 1.6;
   margin-top: 32rpx;
@@ -385,7 +395,7 @@ page {
   line-height: 88rpx;
   text-align: center;
   font-size: 30rpx;
-  color: #888;
+  color: #666;
   margin: -16rpx -20rpx -16rpx 0;
   border-radius: 50%;
   flex-shrink: 0;
@@ -419,7 +429,7 @@ page {
   border-radius: 8rpx;
   background: #fff3e0;
   color: #b45309;
-  font-size: 22rpx;
+  font-size: 24rpx;
   font-style: normal;
   font-weight: 500;
 }
@@ -430,7 +440,7 @@ page {
 
 .price-input {
   width: 180rpx;
-  height: 72rpx;
+  height: 88rpx;
   box-sizing: border-box;
   text-align: center;
   font-size: 28rpx;
@@ -440,7 +450,7 @@ page {
 }
 
 .custom-price-tag {
-  font-size: 22rpx;
+  font-size: 24rpx;
   color: #b45309;
   margin-left: 8rpx;
 }
@@ -461,9 +471,9 @@ page {
 }
 
 .qty-btn.small {
-  width: 80rpx;
-  height: 80rpx;
-  line-height: 80rpx;
+  width: 88rpx;
+  height: 88rpx;
+  line-height: 88rpx;
   text-align: center;
   font-size: 34rpx;
   background: #f2f4f7;
@@ -477,8 +487,8 @@ page {
 }
 
 .qty-num-box {
-  width: 92rpx;
-  height: 80rpx;
+  width: 96rpx;
+  height: 88rpx;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -494,8 +504,8 @@ page {
 }
 
 .qty-input {
-  width: 92rpx;
-  height: 80rpx;
+  width: 96rpx;
+  height: 88rpx;
   text-align: center;
   font-size: 28rpx;
   border: 2rpx solid var(--primary);
@@ -510,8 +520,8 @@ page {
 }
 
 .selected-subtotal-label {
-  font-size: 22rpx;
-  color: #777;
+  font-size: 24rpx;
+  color: #666;
 }
 
 .selected-subtotal {
@@ -543,8 +553,11 @@ page {
 .undo-btn {
   color: #9ecbff;
   font-weight: 600;
-  padding: 16rpx 24rpx;
-  margin: -16rpx -8rpx -16rpx 0;
+  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  padding: 0 24rpx;
+  margin: 0 -8rpx 0 0;
   flex-shrink: 0;
 }
 
@@ -562,6 +575,7 @@ page {
 .bottom-fixed-bar {
   flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
@@ -571,7 +585,7 @@ page {
 }
 
 .bottom-summary {
-  flex: 1;
+  flex: 1 1 300rpx;
   min-width: 0;
 }
 
@@ -583,7 +597,7 @@ page {
 
 .bottom-total-label {
   font-size: 24rpx;
-  color: #777;
+  color: #666;
 }
 
 .bottom-total-num {
@@ -591,6 +605,7 @@ page {
   font-weight: 800;
   color: #1f2937;
   letter-spacing: 1rpx;
+  word-break: break-all;
 }
 
 .bottom-chinese-line {
@@ -605,7 +620,8 @@ page {
 .bottom-btns {
   display: flex;
   gap: 12rpx;
-  flex-shrink: 0;
+  flex: 1 0 auto;
+  justify-content: flex-end;
 }
 
 .btn-clear,
@@ -641,7 +657,7 @@ page {
 /* ---- 文件来源标签 ---- */
 .source-tag {
   display: inline-block;
-  font-size: 22rpx;
+  font-size: 24rpx;
   font-weight: 400;
   padding: 2rpx 10rpx;
   border-radius: 8rpx;
@@ -662,9 +678,4 @@ page {
 .source-2020 {
   background: #e3f2fd;
   color: #1565c0;
-}
-
-.source-both {
-  background: #fce4ec;
-  color: #c62828;
 }

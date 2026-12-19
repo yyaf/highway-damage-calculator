@@ -68,6 +68,11 @@ describe('calculator.js 计算逻辑', function () {
       var cart = calc.addItem(undefined, 'y')
       assert.strictEqual(cart['y'], 1)
     })
+
+    it('达到上限后不再增加', function () {
+      var cart = calc.addItem({ 'a': calc.MAX_QUANTITY }, 'a')
+      assert.strictEqual(cart['a'], calc.MAX_QUANTITY)
+    })
   })
 
   // ── removeItem ──
@@ -112,21 +117,19 @@ describe('calculator.js 计算逻辑', function () {
       assert.strictEqual('a' in cart, false)
     })
 
-    it('负数 clamp 为 0 并删除 key', function () {
+    it('负数视为非法输入并保持原数量', function () {
       var cart = calc.setQuantity({ 'a': 3 }, 'a', -5)
-      assert.strictEqual(cart['a'], undefined)
-      assert.strictEqual('a' in cart, false)
-    })
-
-    it('NaN 输入 clamp 为 0 并删除 key', function () {
-      var cart = calc.setQuantity({ 'a': 3 }, 'a', 'abc')
-      assert.strictEqual(cart['a'], undefined)
-      assert.strictEqual('a' in cart, false)
-    })
-
-    it('浮点数截断为整数', function () {
-      var cart = calc.setQuantity({}, 'a', 3.7)
       assert.strictEqual(cart['a'], 3)
+    })
+
+    it('NaN 输入视为非法并保持原数量', function () {
+      var cart = calc.setQuantity({ 'a': 3 }, 'a', 'abc')
+      assert.strictEqual(cart['a'], 3)
+    })
+
+    it('浮点数不静默截断', function () {
+      var cart = calc.setQuantity({}, 'a', 3.7)
+      assert.strictEqual(cart['a'], undefined)
     })
 
     it('字符串数字正常解析', function () {
@@ -139,9 +142,45 @@ describe('calculator.js 计算逻辑', function () {
       assert.strictEqual(cart['a'], 3)
     })
 
-    it('处理 undefined n', function () {
+    it('undefined 输入保持原数量', function () {
       var cart = calc.setQuantity({ 'a': 3 }, 'a', undefined)
-      assert.strictEqual(cart['a'], undefined) // parseInt(undefined)=NaN→0→delete
+      assert.strictEqual(cart['a'], 3)
+    })
+
+    it('超过上限的输入不写入', function () {
+      var cart = calc.setQuantity({ 'a': 3 }, 'a', calc.MAX_QUANTITY + 1)
+      assert.strictEqual(cart['a'], 3)
+    })
+  })
+
+  describe('parseQuantity / parsePrice / sanitizeCustomPrices', function () {
+    it('parseQuantity 严格解析整数并支持上限', function () {
+      assert.strictEqual(calc.parseQuantity('8'), 8)
+      assert.strictEqual(calc.parseQuantity('1e3'), null)
+      assert.strictEqual(calc.parseQuantity('2abc'), null)
+      assert.strictEqual(calc.parseQuantity(3.7), null)
+      assert.strictEqual(calc.parseQuantity(calc.MAX_QUANTITY + 1), null)
+      assert.strictEqual(calc.parseQuantity(calc.MAX_QUANTITY + 1, { clamp: true }), calc.MAX_QUANTITY)
+    })
+
+    it('parsePrice 拒绝非法和超限单价，支持按分舍入', function () {
+      assert.strictEqual(calc.parsePrice('1.005'), 1.01)
+      assert.strictEqual(calc.parsePrice('.5'), 0.5)
+      assert.strictEqual(calc.parsePrice('0'), 0)
+      assert.strictEqual(calc.parsePrice('-1'), null)
+      assert.strictEqual(calc.parsePrice('1e3'), null)
+      assert.strictEqual(calc.parsePrice(calc.MAX_CUSTOM_PRICE + 1), null)
+      assert.strictEqual(calc.parsePrice(1e308), null)
+    })
+
+    it('sanitizeCustomPrices 仅保留有效项目与有效正单价', function () {
+      var clean = calc.sanitizeCustomPrices({
+        'tri-130-high': '1.005',
+        'post-gantry': -1,
+        'ghost': 10
+      }, priceMap)
+      assert.deepStrictEqual(clean, { 'tri-130-high': 1.01 })
+      assert.deepStrictEqual(calc.sanitizeCustomPrices('bad', priceMap), {})
     })
   })
 
@@ -193,6 +232,11 @@ describe('calculator.js 计算逻辑', function () {
     it('自定义小数单价按分四舍五入', function () {
       var sub = calc.getSubtotal('tri-130-high', 3, priceMap, { 'tri-130-high': 0.1 })
       assert.strictEqual(sub, 0.3)
+    })
+
+    it('非法自定义单价回退标准价', function () {
+      assert.strictEqual(calc.getSubtotal('tri-130-high', 2, priceMap, { 'tri-130-high': -10 }), 4240)
+      assert.strictEqual(calc.getSubtotal('tri-130-high', 2, priceMap, { 'tri-130-high': 'bad' }), 4240)
     })
   })
 
@@ -326,6 +370,7 @@ describe('calculator.js 计算逻辑', function () {
       assert.strictEqual(calc.roundMoney('abc'), 0)
       assert.strictEqual(calc.roundMoney(Infinity), 0)
       assert.strictEqual(calc.roundMoney(null), 0)
+      assert.strictEqual(calc.roundMoney(1e308), 0)
     })
   })
 
@@ -340,6 +385,7 @@ describe('calculator.js 计算逻辑', function () {
     it('空输入返回空对象', function () {
       assert.deepStrictEqual(calc.sanitizeCart(null, priceMap), {})
       assert.deepStrictEqual(calc.sanitizeCart({}, null), {})
+      assert.deepStrictEqual(calc.sanitizeCart('corrupt', priceMap), {})
     })
   })
 
@@ -473,6 +519,10 @@ describe('calculator.js 计算逻辑', function () {
     it('按分四舍五入: 1.005 → 1.01', function () {
       assert.strictEqual(calc.formatMoney(1.005), '1.01')
     })
+    it('超大有限金额不使用科学计数法', function () {
+      assert.strictEqual(calc.formatMoney(2.96345e21), '2963450000000000000000')
+      assert.strictEqual(calc.formatMoney(1e308), '0')
+    })
   })
 
   // ── numberToChinese ──
@@ -559,6 +609,11 @@ describe('calculator.js 计算逻辑', function () {
     })
     it('Infinity 返回空字符串', function () {
       assert.strictEqual(calc.numberToChinese(Infinity), '')
+    })
+    it('超出安全范围返回空字符串，不生成 undefined', function () {
+      assert.strictEqual(calc.numberToChinese(1e15), '')
+      assert.strictEqual(calc.numberToChinese(2.96345e21), '')
+      assert.strictEqual(calc.numberToChinese(1e308), '')
     })
   })
 })

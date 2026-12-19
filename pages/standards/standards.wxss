@@ -79,7 +79,7 @@ page {
 
 .standard-count {
   font-size: 24rpx;
-  color: #777;
+  color: #666;
 }
 
 .standard-desc {
@@ -91,7 +91,7 @@ page {
 
 .newest-badge {
   display: inline-block;
-  font-size: 20rpx;
+  font-size: 24rpx;
   font-weight: 500;
   color: #fff;
   background: #27ae60;
@@ -103,7 +103,7 @@ page {
 
 .standard-arrow {
   font-size: 36rpx;
-  color: #bbb;
+  color: #666;
   margin-left: 8rpx;
   flex-shrink: 0;
 }

@@ -2,6 +2,7 @@ var { describe, it } = require('node:test')
 var assert = require('node:assert')
 
 var search = require('../utils/search.js')
+var prices = require('../data/prices.js')
 
 describe('search.js 模糊搜索', function () {
 
@@ -97,6 +98,91 @@ describe('search.js 模糊搜索', function () {
     it('无匹配返回空数组，非数组输入返回空数组', function () {
       assert.deepStrictEqual(search.filterItems(items, '完全不存在', {}), [])
       assert.deepStrictEqual(search.filterItems(null, '光缆', {}), [])
+    })
+
+    it('标准展示顺序为 1998 → 1999 → 2020', function () {
+      assert.strictEqual(search.getPriority({ source: '1998' }), 0)
+      assert.strictEqual(search.getPriority({ source: '1999' }), 1)
+      assert.strictEqual(search.getPriority({ source: '2020' }), 2)
+      assert.strictEqual(search.getPriority({ source: 'unknown' }), 3)
+    })
+
+    it('搜索同等相关项目时，使用频次优先于标准展示顺序', function () {
+      var sameItem = [
+        { id: 'new', name: '水泥混凝土路面', spec: '', source: '2020' },
+        { id: 'old-1999', name: '水泥混凝土路面', spec: '', source: '1999' },
+        { id: 'old-1998', name: '水泥混凝土路面', spec: '', source: '1998' }
+      ]
+      var ranked = search.filterItems(sameItem, '水泥混凝土路面', { new: 99, 'old-1999': 50, 'old-1998': 0 })
+      assert.deepStrictEqual(ranked.map(function (x) { return x.id }), ['new', 'old-1999', 'old-1998'])
+    })
+
+    it('搜索同等相关且使用频次相同时，按 1998 → 1999 → 2020 排序', function () {
+      var sameItem = [
+        { id: 'new', name: '水泥混凝土路面', spec: '', source: '2020' },
+        { id: 'old-1999', name: '水泥混凝土路面', spec: '', source: '1999' },
+        { id: 'old-1998', name: '水泥混凝土路面', spec: '', source: '1998' }
+      ]
+      var ranked = search.filterItems(sameItem, '水泥混凝土路面', {})
+      assert.deepStrictEqual(ranked.map(function (x) { return x.id }), ['old-1998', 'old-1999', 'new'])
+    })
+
+    it('分类浏览启用 standardFirst 时，按 1998 → 1999 → 2020 排序', function () {
+      var sameCategory = [
+        { id: 'new', name: '项目A', source: '2020' },
+        { id: 'old-1999', name: '项目B', source: '1999' },
+        { id: 'old-1998', name: '项目C', source: '1998' }
+      ]
+      var ranked = search.filterItems(sameCategory, '', { new: 99, 'old-1998': 0 }, { standardFirst: true })
+      assert.deepStrictEqual(ranked.map(function (x) { return x.id }), ['old-1998', 'old-1999', 'new'])
+    })
+
+    it('默认常用列表仍以使用频次优先，并以标准展示顺序作为兜底', function () {
+      var shared = [
+        { id: 'new-used', name: '项目A', source: '2020' },
+        { id: 'old-unused', name: '项目B', source: '1998' },
+        { id: 'old-used', name: '项目C', source: '1998' }
+      ]
+      var ranked = search.filterItems(shared, '', { 'new-used': 10, 'old-used': 10 })
+      assert.deepStrictEqual(ranked.map(function (x) { return x.id }), ['old-used', 'new-used', 'old-unused'])
+    })
+
+    it('标准原文与计算器文本可按统一规范化规则互相搜索', function () {
+      var rows = [
+        { id: 'cone', name: '锥形交通路标', spec: '高75cm 反光套', source: '2020' },
+        { id: 'bridge', name: '砖石护栏(桥)', spec: '', source: '2020' },
+        { id: 'post', name: '钢管反光示警桩', spec: 'Ø89mm 3英寸', source: '2020' },
+        { id: 'concrete', name: '钢筋砼墙式护栏(桥)', spec: '', source: '2020' },
+        { id: 'mesh', name: '焊接网隔离栅', spec: '低碳钢丝4.0×150×75', source: '2020' },
+        { id: 'tracked', name: '履带、铁轮车辆行驶公路', spec: '按实计算', source: '1998' }
+      ]
+      assert.strictEqual(search.filterItems(rows, '高75cm 带反光套', {})[0].id, 'cone')
+      assert.strictEqual(search.filterItems(rows, '（桥）', {}).length, 2)
+      assert.strictEqual(search.filterItems(rows, 'Φ89', {})[0].id, 'post')
+      assert.strictEqual(search.filterItems(rows, '混凝土', {})[0].id, 'concrete')
+      assert.strictEqual(search.filterItems(rows, '4.0*150*75', {})[0].id, 'mesh')
+      assert.strictEqual(search.filterItems(rows, '履带', {})[0].id, 'tracked')
+    })
+
+    it('规范化后仍保留多关键词拆分', function () {
+      assert.deepStrictEqual(search.tokenize('高75cm 带反光套'), ['高75cm', '带反光套'])
+      var rows = [{ id: 'cone', name: '锥形交通路标', spec: '高75cm 反光套' }]
+      assert.strictEqual(search.filterItems(rows, '高75cm 带反光套', {}).length, 1)
+      assert.strictEqual(search.filterItems(rows, '高75cm 不存在', {}).length, 0)
+    })
+
+    it('真实标准原文可直接在计算器项目集合中搜索到', function () {
+      var items = []
+      prices.categories.forEach(function (cat) {
+        cat.items.forEach(function (item) {
+          items.push(Object.assign({}, item, { categoryName: cat.name }))
+        })
+      })
+      assert.ok(search.filterItems(items, '高75cm 带反光套', {}).length >= 2)
+      assert.ok(search.filterItems(items, '（桥）', {}).length >= 1)
+      assert.ok(search.filterItems(items, 'Φ89', {}).length >= 2)
+      assert.ok(search.filterItems(items, '钢筋混凝土', {}).length >= 5)
+      assert.ok(search.filterItems(items, '履带', {}).length >= 1)
     })
   })
 })

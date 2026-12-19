@@ -5,10 +5,13 @@
     wx:key="pagePath"
     wx:for-index="index"
     data-index="{{index}}"
+    aria-role="button"
+    aria-label="{{item.text}}{{index === 0 && cartCount > 0 ? '，当前清单 ' + cartCount + ' 项' : ''}}"
+    aria-selected="{{selected === index}}"
     bindtap="switchTab"
   >
     <view class="tab-icon-wrap">
-      <image class="tab-icon" src="{{selected === index ? item.selectedIconPath : item.iconPath}}" mode="aspectFit"></image>
+      <image class="tab-icon" aria-hidden="true" src="{{selected === index ? item.selectedIconPath : item.iconPath}}" mode="aspectFit"></image>
       <view class="tab-badge" wx:if="{{index === 0 && cartCount > 0}}">{{cartCount > 99 ? '99+' : cartCount}}</view>
     </view>
     <text class="tab-text">{{item.text}}</text>

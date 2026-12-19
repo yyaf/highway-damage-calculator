@@ -1,10 +1,11 @@
 <!-- 搜索栏 -->
 <view class="search-bar">
   <view class="search-input-box" hover-class="search-input-hover" bindtap="onSearchFocus">
-    <text class="search-icon">🔍</text>
+    <text class="search-icon" aria-hidden="true">🔍</text>
     <input
       class="search-input"
       placeholder="搜索项目名称、规格或标准来源"
+      aria-label="搜索项目名称、规格或标准来源"
       value="{{searchKeyword}}"
       bindinput="onSearchInput"
       bindfocus="onSearchFocus"
@@ -12,8 +13,8 @@
       confirm-type="search"
       focus="{{inputFocus}}"
     />
-    <view class="search-clear" wx:if="{{searchKeyword}}" hover-class="search-clear-hover" catchtap="onClearSearch">×</view>
-    <view class="search-arrow {{showDropdown ? 'arrow-up' : ''}}" hover-class="search-arrow-hover" catchtap="onToggleDropdown">
+    <view class="search-clear" wx:if="{{searchKeyword}}" hover-class="search-clear-hover" aria-role="button" aria-label="清空搜索关键词" catchtap="onClearSearch">×</view>
+    <view class="search-arrow {{showDropdown ? 'arrow-up' : ''}}" hover-class="search-arrow-hover" aria-role="button" aria-label="{{showDropdown ? '收起项目列表' : '展开项目列表'}}" catchtap="onToggleDropdown">
       <text>▼</text>
     </view>
   </view>
@@ -26,8 +27,10 @@
 <view class="dropdown-panel" wx:if="{{showDropdown}}">
   <view class="dropdown-header">
     <text class="dropdown-count">{{dropdownHeaderText}}</text>
-    <text class="dropdown-close" bindtap="onDropdownClose">完成</text>
+    <text class="dropdown-close" aria-role="button" aria-label="关闭项目列表" bindtap="onDropdownClose">完成</text>
   </view>
+
+  <view class="priority-note" wx:if="{{!isSearching}}">分类按 38号 → 263号 → 352号 展示；常用项目按使用频次排序</view>
 
   <scroll-view class="category-chips" scroll-x wx:if="{{!isSearching}}">
     <view
@@ -37,6 +40,9 @@
       wx:key="id"
       wx:for-item="item"
       data-id="{{item.id}}"
+      aria-role="button"
+      aria-label="{{item.name}}分类"
+      aria-selected="{{activeCategoryId === item.id}}"
       bindtap="onCategoryFilterTap"
     >{{item.name}}</view>
   </scroll-view>
@@ -49,6 +55,8 @@
       wx:key="id"
       wx:for-item="item"
       data-id="{{item.id}}"
+      aria-role="button"
+      aria-label="添加{{item.name}}，来源{{sourceLabel[item.source]}}"
       bindtap="onQuickAdd"
     >
       <view class="dropdown-item-info">
@@ -74,14 +82,14 @@
 </view>
 
 <!-- 主内容区 -->
-<scroll-view class="main-content" scroll-y bindtap="onCancelEdit">
+<scroll-view class="main-content" scroll-y aria-label="已选项目清单" bindtap="onCancelEdit">
 
   <!-- 空状态 -->
   <view class="empty-init" wx:if="{{selectedCount === 0 && !showDropdown}}">
-    <view class="empty-init-icon">📋</view>
+    <view class="empty-init-icon" aria-hidden="true">📋</view>
     <view class="empty-init-text">搜索并选择损坏路产项目</view>
     <view class="empty-init-hint">支持名称、规格、分类和标准编号搜索</view>
-    <view class="empty-cta" hover-class="empty-cta-hover" bindtap="onEmptyCta">搜索并添加项目</view>
+    <view class="empty-cta" hover-class="empty-cta-hover" aria-role="button" aria-label="搜索并添加项目" bindtap="onEmptyCta">搜索并添加项目</view>
     <view class="empty-init-desc">依据粤交路〔1998〕38号、粤交路〔1999〕263号、粤公路函〔2020〕352号三份标准文件编制，适用于广东省高速公路路产损坏赔偿金额的快速计算。</view>
   </view>
 
@@ -100,29 +108,31 @@
           </view>
           <view class="selected-spec" wx:if="{{d.spec}}">{{d.spec}}</view>
         </view>
-        <view class="selected-delete" hover-class="selected-delete-hover" data-id="{{d.id}}" catchtap="onRemoveItem">✕</view>
+        <view class="selected-delete" hover-class="selected-delete-hover" aria-role="button" aria-label="删除{{d.name}}" data-id="{{d.id}}" catchtap="onRemoveItem">✕</view>
       </view>
 
       <view class="selected-unit-row">
         <!-- 有固定单价（不可编辑） -->
         <view class="selected-unit-price" wx:if="{{d.price > 0 && !customPrices[d.id]}}">
-          ¥{{d.price}} / {{d.unit}}
+          ¥{{d.price}}{{d.unit ? ' / ' + d.unit : ''}}
         </view>
         <!-- 自定义单价：点击可修改 -->
-        <view wx:elif="{{customPrices[d.id] && editingPriceId !== d.id}}" class="selected-unit-price calc-price" hover-class="calc-price-hover" data-id="{{d.id}}" catchtap="onStartEditPrice">
-          ¥{{customPrices[d.id]}} / {{d.unit}} <text class="custom-price-tag">自定义</text>
+        <view wx:elif="{{customPrices[d.id] && editingPriceId !== d.id}}" class="selected-unit-price calc-price" hover-class="calc-price-hover" aria-role="button" aria-label="编辑{{d.name}}自定义单价" data-id="{{d.id}}" catchtap="onStartEditPrice">
+          ¥{{customPrices[d.id]}}{{d.unit ? ' / ' + d.unit : ''}} <text class="custom-price-tag">自定义</text>
         </view>
         <!-- 按实计算：可点击输入自定义单价 -->
-        <view wx:elif="{{editingPriceId !== d.id}}" class="selected-unit-price calc-price" hover-class="calc-price-hover" data-id="{{d.id}}" catchtap="onStartEditPrice">
-          按实计算 / {{d.unit}} <text class="incomplete-tag">待填写单价</text>
+        <view wx:elif="{{editingPriceId !== d.id}}" class="selected-unit-price calc-price" hover-class="calc-price-hover" aria-role="button" aria-label="填写{{d.name}}自定义单价" data-id="{{d.id}}" catchtap="onStartEditPrice">
+          按实计算{{d.unit ? ' / ' + d.unit : ''}} <text class="incomplete-tag">待填写单价</text>
         </view>
         <!-- 单价输入框 -->
         <view wx:else class="selected-unit-price">
           <input
             class="price-input"
             type="digit"
-            value="{{customPrices[d.id] || ''}}"
+            maxlength="10"
+            value="{{editingPriceValue}}"
             placeholder="请输入单价"
+            aria-label="{{d.name}}自定义单价"
             data-id="{{d.id}}"
             bindinput="onEditPriceInput"
             bindblur="onEndEditPrice"
@@ -132,21 +142,23 @@
             focus="{{true}}"
             hold-keyboard="{{true}}"
           />
-          <text class="custom-price-tag"> / {{d.unit}}</text>
+          <text class="custom-price-tag" wx:if="{{d.unit}}"> / {{d.unit}}</text>
         </view>
       </view>
 
       <view class="selected-bottom-row">
         <view class="selected-qty">
-          <view class="qty-btn small" hover-class="qty-btn-hover" data-id="{{d.id}}" catchtap="onDecrease">−</view>
-          <view class="qty-num-box" wx:if="{{editingId !== d.id}}" data-id="{{d.id}}" catchtap="onStartEditQty">
+          <view class="qty-btn small" hover-class="qty-btn-hover" aria-role="button" aria-label="减少{{d.name}}数量" data-id="{{d.id}}" catchtap="onDecrease">−</view>
+          <view class="qty-num-box" wx:if="{{editingId !== d.id}}" aria-role="button" aria-label="编辑{{d.name}}数量，当前{{d.quantity}}" data-id="{{d.id}}" catchtap="onStartEditQty">
             <text class="qty-num-text">{{d.quantity}}</text>
           </view>
           <input
             wx:else
             class="qty-input"
             type="number"
-            value="{{d.quantity}}"
+            maxlength="6"
+            value="{{editingValue}}"
+            aria-label="{{d.name}}数量"
             data-id="{{d.id}}"
             bindinput="onEditQtyInput"
             bindblur="onEndEditQty"
@@ -158,7 +170,7 @@
             selection-start="0"
             selection-end="999"
           />
-          <view class="qty-btn small" hover-class="qty-btn-hover" data-id="{{d.id}}" catchtap="onIncrease">+</view>
+          <view class="qty-btn small" hover-class="qty-btn-hover" aria-role="button" aria-label="增加{{d.name}}数量" data-id="{{d.id}}" catchtap="onIncrease">+</view>
         </view>
         <view class="selected-subtotal-wrap">
           <text class="selected-subtotal-label">小计</text>
@@ -175,7 +187,7 @@
 <!-- 撤销操作栏 -->
 <view class="undo-bar" wx:if="{{undoVisible}}">
   <text class="undo-text">{{undoText}}</text>
-  <text class="undo-btn" bindtap="onUndoRemove">撤销</text>
+  <text class="undo-btn" aria-role="button" aria-label="撤销上一步操作" bindtap="onUndoRemove">撤销</text>
 </view>
 
 <!-- 按实计算待填写提示 -->
@@ -193,7 +205,7 @@
     <view class="bottom-chinese-line">{{totalChinese}}</view>
   </view>
   <view class="bottom-btns">
-    <view class="btn-clear" hover-class="btn-clear-hover" bindtap="onClearAll">清空</view>
-    <view class="btn-copy" hover-class="btn-copy-hover" bindtap="onCopyReport">复制清单</view>
+    <view class="btn-clear" hover-class="btn-clear-hover" aria-role="button" aria-label="清空全部已选项目" bindtap="onClearAll">清空</view>
+    <view class="btn-copy" hover-class="btn-copy-hover" aria-role="button" aria-label="复制赔偿清单" bindtap="onCopyReport">复制清单</view>
   </view>
 </view>
